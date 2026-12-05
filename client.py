@@ -542,7 +542,7 @@ class SchicksalClientApp:
     def _init_widgets(self):
         """初始化各畫面的固定輸入框與按鈕座標。"""
         # CONNECT 畫面元件
-        self.in_ip = TextInput((360, 220, 260, 42), "伺服器 IP", initial="127.0.0.1")
+        self.in_ip = TextInput((360, 220, 260, 42), "伺服器 IP", max_len=64, initial="127.0.0.1")
         self.in_port = TextInput((635, 220, 145, 42), "Port", initial=str(TCP_PORT))
         self.btn_connect = Button((360, 280, 200, 44), "建立 TLS 安全連線", color=(46, 125, 88), hover=(58, 155, 108))
         self.btn_discover = Button((580, 280, 200, 44), "搜尋區網伺服器 (UDP)", color=(44, 82, 130), hover=(64, 112, 172))
