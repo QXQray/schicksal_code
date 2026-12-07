@@ -21,6 +21,7 @@ import time
 import pygame
 
 from protocol import (
+    CHARACTER_DIR,
     HEARTBEAT_INTERVAL,
     HEARTBEAT_TIMEOUT,
     ITEM_INFO,
@@ -537,7 +538,72 @@ class SchicksalClientApp:
         self.game_over_info = None
         self.disconnect_alert = ""
 
+        # 圖片快取（角色與武器）
+        self.character_raw_cache = {}
+        self.character_scaled_cache = {}
+
         self._init_widgets()
+
+    def _get_character_surface(self, filename: str, max_w: int, max_h: int, cover: bool = False):
+        """從 characters/ 或同層目錄載入角色 PNG 並依目標框等比例縮放快取（cover=True 可填滿方框不變形）。"""
+        if not filename:
+            return None
+
+        scale_key = (filename, max_w, max_h, cover)
+        if scale_key in self.character_scaled_cache:
+            return self.character_scaled_cache[scale_key]
+
+        raw_surf = self.character_raw_cache.get(filename)
+        if raw_surf is None:
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            candidates = [
+                os.path.join(base_dir, CHARACTER_DIR, filename),
+                os.path.join(base_dir, filename),
+                os.path.join(CHARACTER_DIR, filename),
+                filename,
+            ]
+            for path in candidates:
+                if os.path.isfile(path):
+                    try:
+                        raw_surf = pygame.image.load(path).convert_alpha()
+                        break
+                    except Exception:
+                        raw_surf = None
+            self.character_raw_cache[filename] = raw_surf if raw_surf is not None else False
+
+        if not raw_surf:
+            return None
+
+        rw, rh = raw_surf.get_size()
+        ratio = max(max_w / max(1, rw), max_h / max(1, rh)) if cover else min(max_w / max(1, rw), max_h / max(1, rh))
+        new_size = (max(1, int(rw * ratio)), max(1, int(rh * ratio)))
+        scaled = pygame.transform.smoothscale(raw_surf, new_size)
+        self.character_scaled_cache[scale_key] = scaled
+        return scaled
+
+    def _get_weapon_surface(self, filenames: list, max_w: int, max_h: int):
+        """依候選檔名依序尋找武器 PNG（weapons/ 或同層目錄），等比例縮放並快取。"""
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        for name in filenames:
+            for folder in ("weapons", "assets", ""):
+                rel = os.path.join(folder, name) if folder else name
+                for root in (base_dir, "."):
+                    path = os.path.join(root, rel)
+                    if os.path.isfile(path):
+                        key = ("weapon", path, max_w, max_h)
+                        if key in self.character_scaled_cache:
+                            return self.character_scaled_cache[key]
+                        try:
+                            raw = pygame.image.load(path).convert_alpha()
+                            rw, rh = raw.get_size()
+                            ratio = min(max_w / max(1, rw), max_h / max(1, rh))
+                            new_size = (max(1, int(rw * ratio)), max(1, int(rh * ratio)))
+                            scaled = pygame.transform.smoothscale(raw, new_size)
+                            self.character_scaled_cache[key] = scaled
+                            return scaled
+                        except Exception:
+                            pass
+        return None
 
     def _init_widgets(self):
         """初始化各畫面的固定輸入框與按鈕座標。"""
@@ -694,7 +760,7 @@ class SchicksalClientApp:
             self.set_banner("本地驗證阻擋：目前血量已滿，無需使用香菸！", self.CRIMSON)
             return
         if item_id == "SAW" and self.game_state.get("saw_active", False):
-            self.set_banner("本地驗證阻擋：本回合已經使用過鋸子！", self.CRIMSON)
+            self.set_banner("本地驗證阻擋：本回合已經使用過RPG！", self.CRIMSON)
             return
         if item_id == "HANDCUFFS" and target_user is None:
             self.selecting_handcuff_target = True
@@ -993,7 +1059,7 @@ class SchicksalClientApp:
             self._draw_text(self.status_banner, self.font_sm, self.status_color, (755, 445))
 
     def _render_waiting(self, mpos):
-        """繪製房間等待配對畫面（明確顯示尚缺人數）與右側即時聊天室。"""
+        """繪製房間等待配對畫面（明確顯示尚缺人數與隨機角色預覽）與右側即時聊天室。"""
         pygame.draw.rect(self.screen, self.CARD_BG, (0, 0, self.WIDTH, 76))
         r = self.current_room or {}
         self._draw_text(f"等待開局：[{r.get('room_id', '')}] {r.get('room_name', '')}", self.font_lg, self.GOLD, (28, 22))
@@ -1007,15 +1073,20 @@ class SchicksalClientApp:
             self.font_lg, self.EMERALD if miss > 0 else self.GOLD, (56, 128)
         )
         self._draw_text("已入座玩家：", self.font_md, self.TEXT_MUTED, (56, 185))
+        chars = r.get("characters", {})
         for idx, p in enumerate(r.get("players", [])):
+            row_y = 225 + idx * 54
+            char_surf = self._get_character_surface(chars.get(p, ""), 42, 42)
+            if char_surf:
+                self.screen.blit(char_surf, char_surf.get_rect(midleft=(66, row_y + 12)))
             tag = "（房主）" if p == r.get("host") else ""
             me = " ← 你" if p == self.username else ""
-            self._draw_text(f"{idx + 1}. {p} {tag}{me}", self.font_md, self.TEXT_LIGHT, (76, 225 + idx * 38))
+            self._draw_text(f"{idx + 1}. {p} {tag}{me}", self.font_md, self.TEXT_LIGHT, (118, row_y))
 
         self._render_chat_sidebar(mpos, full_height=True)
 
     def _render_game(self, mpos):
-        """繪製對戰主視窗：彈匣公開資訊、2~4位玩家狀態卡、槍枝視覺區、道具列與聊天室。"""
+        """繪製對戰主視窗：彈匣公開資訊、2~4位玩家狀態卡（含隨機角色圖片）、槍枝視覺區、道具列與聊天室。"""
         gs = self.game_state
         if not gs:
             return
@@ -1033,36 +1104,56 @@ class SchicksalClientApp:
         self._draw_text(turn_txt, self.font_lg, self.GOLD if is_my_turn else self.TEXT_MUTED, (540, 24))
         self.btn_leave_room.draw(self.screen, self.font_sm, mpos)
 
-        # 2. 玩家卡片區（支援 2~4 人自動排版）
+        # 2. 玩家狀態與角色方框區（資訊在上方，方框內填滿等比例角色圖片，開槍鍵懸浮於圖片底部）
         players = gs.get("players", [])
+        characters = gs.get("characters", {})
         self.dynamic_shoot_btns = []
         card_w = 172
         gap = 14
         start_x = 24
         for idx, p in enumerate(players):
             cx = start_x + idx * (card_w + gap)
-            cy = 96
-            card = pygame.Rect(cx, cy, card_w, 200)
+            info_y = 84
+            frame_y = 148
+            frame_h = 152
+            card = pygame.Rect(cx, frame_y, card_w, frame_h)
+
             alive = gs["alive"].get(p, False)
             hp = gs["hp"].get(p, 0)
             is_turn = (p == turn_who)
             cuffed = gs["handcuffed"].get(p, False)
 
+            # 方框上方：玩家名、HP、持有道具數量
+            name_lbl = f"{p} (你)" if p == self.username else p
+            self._draw_text(name_lbl, self.font_md, self.GOLD if p == self.username else self.TEXT_LIGHT, (cx + 4, info_y))
+            status_str = f"HP: {'♥' * hp}{'♡' * (MAX_HP - hp)} ({hp}/{MAX_HP})" if alive else "【已淘汰】"
+            self._draw_text(status_str, self.font_sm, self.EMERALD if alive else self.CRIMSON, (cx + 4, info_y + 22))
+            item_cnt = len(gs["items"].get(p, []))
+            info_line = f"持有道具：{item_cnt} 件" + ("  🔒鎖定" if cuffed else "")
+            info_col = (235, 140, 70) if cuffed else self.TEXT_MUTED
+            self._draw_text(info_line, self.font_sm, info_col, (cx + 4, info_y + 42))
+
+            # 方框底色
             bg = (36, 44, 62) if alive else (26, 26, 30)
             border = self.GOLD if is_turn else ((95, 110, 135) if alive else (60, 60, 66))
             pygame.draw.rect(self.screen, bg, card, border_radius=10)
-            pygame.draw.rect(self.screen, border, card, 3 if is_turn else 1, border_radius=10)
 
-            name_lbl = f"{p} (你)" if p == self.username else p
-            self._draw_text(name_lbl, self.font_md, self.GOLD if p == self.username else self.TEXT_LIGHT, (cx + 12, cy + 12))
-            status_str = f"HP: {'♥' * hp}{'♡' * (MAX_HP - hp)} ({hp}/{MAX_HP})" if alive else "【已淘汰】"
-            self._draw_text(status_str, self.font_sm, self.EMERALD if alive else self.CRIMSON, (cx + 12, cy + 44))
+            # 方框內：等比例放大填滿方框的角色 PNG 圖片（使用 set_clip 裁切不溢出）
+            inner_rect = card.inflate(-4, -4)
+            char_surf = self._get_character_surface(characters.get(p, ""), inner_rect.width, inner_rect.height, cover=True)
+            if char_surf:
+                if not alive:
+                    char_surf = char_surf.copy()
+                    char_surf.set_alpha(90)
+                old_clip = self.screen.get_clip()
+                self.screen.set_clip(inner_rect)
+                self.screen.blit(char_surf, char_surf.get_rect(center=inner_rect.center))
+                self.screen.set_clip(old_clip)
 
-            if cuffed:
-                self._draw_text("🔒 手銬鎖定(下輪跳過)", self.font_sm, (235, 140, 70), (cx + 12, cy + 72))
-            self._draw_text(f"持有道具：{len(gs['items'].get(p, []))} 件", self.font_sm, self.TEXT_MUTED, (cx + 12, cy + 100))
+            # 繪製方框外框線
+            pygame.draw.rect(self.screen, border, card, 3 if is_turn else 2, border_radius=10)
 
-            # 射擊或手銬目標按鈕
+            # 懸浮於角色圖片底部的開槍／手銬按鈕
             if self.selecting_handcuff_target:
                 b_txt = "套上手銬" if (p != self.username and alive) else "不可選擇"
                 b_col = (180, 120, 40)
@@ -1070,7 +1161,7 @@ class SchicksalClientApp:
                 b_txt = "朝自己開槍" if p == self.username else "朝對手開槍"
                 b_col = (165, 48, 48) if p != self.username else (110, 70, 145)
 
-            sbtn = Button((cx + 12, cy + 148, card_w - 24, 38), b_txt, color=b_col, hover=(200, 72, 72))
+            sbtn = Button((cx + 12, frame_y + frame_h - 42, card_w - 24, 32), b_txt, color=b_col, hover=(200, 72, 72))
             sbtn.enabled = is_my_turn and alive and (not self.selecting_handcuff_target or p != self.username)
             sbtn.draw(self.screen, self.font_sm, mpos)
             self.dynamic_shoot_btns.append((sbtn, p))
@@ -1080,13 +1171,28 @@ class SchicksalClientApp:
         pygame.draw.rect(self.screen, (24, 32, 40), table_rect, border_radius=12)
         pygame.draw.rect(self.screen, (72, 90, 108), table_rect, 2, border_radius=12)
 
-        # 繪製簡易幾何霰彈槍圖示
-        gun_col = (225, 95, 60) if gs.get("saw_active") else (165, 175, 190)
-        pygame.draw.rect(self.screen, gun_col, (265, 388, 250, 22), border_radius=4)    # 槍管
-        pygame.draw.rect(self.screen, (115, 72, 42), (195, 392, 78, 34), border_radius=6)  # 槍托
-        pygame.draw.rect(self.screen, (95, 105, 120), (315, 410, 75, 14), border_radius=3) # 護木
+        # 繪製中央武器圖片：發動RPG時切換為火箭炮，發射後自動切回槍枝
         if gs.get("saw_active"):
-            self._draw_text("⚡ 鋸子已發動：本發實彈傷害 x2 ⚡", self.font_md, (245, 110, 75), (392, 342), center=True)
+            weapon_surf = self._get_weapon_surface(
+                ["rocket.png", "rpg.png", "bazooka.png", "螢幕擷取畫面 2026-12-07 200841-1.png.png"],
+                340, 86
+            )
+        else:
+            weapon_surf = self._get_weapon_surface(
+                ["gun.png", "shotgun.png", "rifle.png", "螢幕擷取畫面 2026-11-30 210518-1.png.png"],
+                340, 86
+            )
+
+        if weapon_surf:
+            self.screen.blit(weapon_surf, weapon_surf.get_rect(center=(392, 400)))
+        else:
+            # 若尚未放入武器圖檔，保留原本幾何圖示作為後備
+            gun_col = (225, 95, 60) if gs.get("saw_active") else (165, 175, 190)
+            pygame.draw.rect(self.screen, gun_col, (265, 388, 250, 22), border_radius=4)    # 槍管
+            pygame.draw.rect(self.screen, (115, 72, 42), (195, 392, 78, 34), border_radius=6)  # 槍托
+            pygame.draw.rect(self.screen, (95, 105, 120), (315, 410, 75, 14), border_radius=3) # 護木
+        if gs.get("saw_active"):
+            self._draw_text(" RPG已發動：本發實彈傷害 x2 ", self.font_md, (245, 110, 75), (392, 342), center=True)
         else:
             self._draw_text("對自己擊發空包彈可獲額外一回合", self.font_sm, self.TEXT_MUTED, (392, 342), center=True)
 
