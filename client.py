@@ -305,8 +305,30 @@ class Button:
         return self.enabled and self.rect.collidepoint(pos)
 
 
+def _get_clipboard_text() -> str:
+    """讀取系統剪貼簿文字（使用內建 tkinter 完整支援中英文，並以 pygame.scrap 作為備援）。"""
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+        root.withdraw()
+        text = root.clipboard_get()
+        root.destroy()
+        return text
+    except Exception:
+        pass
+    try:
+        if not pygame.scrap.get_init():
+            pygame.scrap.init()
+        raw = pygame.scrap.get(pygame.SCRAP_TEXT)
+        if raw:
+            return raw.decode("utf-8", errors="ignore").rstrip("\x00")
+    except Exception:
+        pass
+    return ""
+
+
 class TextInput:
-    """支援中英文輸入法 (pygame.TEXTINPUT) 與密碼遮罩的文字輸入框。"""
+    """支援中英文輸入法 (pygame.TEXTINPUT)、Ctrl+V 貼上、Ctrl+A 全選與密碼遮罩的文字輸入框。"""
 
     def __init__(self, rect, placeholder="", password=False, max_len=32, initial=""):
         self.rect = pygame.Rect(rect)
@@ -315,18 +337,44 @@ class TextInput:
         self.max_len = max_len
         self.text = initial
         self.active = False
+        self.selected_all = False
 
     def handle_event(self, event) -> bool:
-        """處理點擊、文字輸入與退格鍵；若按下 Enter 則回傳 True。"""
+        """處理點擊、文字輸入、Ctrl+A 全選、Ctrl+V 貼上與退格鍵；若按下 Enter 則回傳 True。"""
         if event.type == pygame.MOUSEBUTTONDOWN:
             self.active = self.rect.collidepoint(event.pos)
+            self.selected_all = False
         elif self.active and event.type == pygame.TEXTINPUT:
+            if self.selected_all:
+                self.text = ""
+                self.selected_all = False
             if len(self.text) + len(event.text) <= self.max_len:
                 self.text += event.text
         elif self.active and event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_BACKSPACE:
-                self.text = self.text[:-1]
+            is_ctrl = bool(event.mod & (pygame.KMOD_CTRL | pygame.KMOD_META))
+
+            # Ctrl + A：全選目前文字
+            if is_ctrl and event.key == pygame.K_a:
+                self.selected_all = bool(self.text)
+            # Ctrl + V：貼上剪貼簿內容（自動去除換行並依 max_len 截斷）
+            elif is_ctrl and event.key == pygame.K_v:
+                clip = _get_clipboard_text().replace("\r", "").replace("\n", "")
+                if clip:
+                    if self.selected_all:
+                        self.text = clip[:self.max_len]
+                        self.selected_all = False
+                    else:
+                        remain = self.max_len - len(self.text)
+                        if remain > 0:
+                            self.text += clip[:remain]
+            elif event.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                if self.selected_all:
+                    self.text = ""
+                    self.selected_all = False
+                elif event.key == pygame.K_BACKSPACE:
+                    self.text = self.text[:-1]
             elif event.key == pygame.K_RETURN:
+                self.selected_all = False
                 return True
         return False
 
@@ -340,13 +388,16 @@ class TextInput:
         else:
             shown = self.placeholder
             col = (120, 130, 148)
-        # 文字過長時顯示尾端
         txt_surf = font.render(shown, True, col)
         clip = surf.get_clip()
         surf.set_clip(self.rect.inflate(-12, -4))
         x = self.rect.x + 10
         if txt_surf.get_width() > self.rect.width - 20:
             x = self.rect.right - 10 - txt_surf.get_width()
+        # 全選狀態時顯示藍色反白底色
+        if self.selected_all and self.text:
+            hl_rect = pygame.Rect(x - 2, self.rect.y + 6, txt_surf.get_width() + 4, self.rect.height - 12)
+            pygame.draw.rect(surf, (52, 102, 170), hl_rect, border_radius=3)
         surf.blit(txt_surf, (x, self.rect.centery - txt_surf.get_height() // 2))
         surf.set_clip(clip)
 
