@@ -33,6 +33,7 @@ from protocol import (
     TCP_PORT,
     UDP_MAGIC_DISCOVER,
     UDP_PORT,
+    discover_character_files,
     recv_message_blocking,
     send_message_blocking,
 )
@@ -137,7 +138,7 @@ class DatabaseManager:
 # ==============================================================================
 class GameRoom:
     """
-    封裝單一遊戲房間的成員名單、隨機彈匣、道具系統、回合切換與勝負仲裁邏輯。
+    封裝單一遊戲房間的成員名單、隨機角色分配、隨機彈匣、道具系統、回合切換與勝負仲裁邏輯。
     每個房間獨立擁有一把 threading.Lock，確保多房間可高度並行且房內狀態零競爭。
     """
 
@@ -148,6 +149,7 @@ class GameRoom:
         self.max_players = max(2, min(4, max_players))
         self.status = "WAITING"       # WAITING / PLAYING
         self.players = []             # 房間內玩家帳號清單（維持加入順序）
+        self.characters = {}          # {username: 角色圖檔名稱}，同房內不重複隨機指派
         self.lock = threading.Lock()  # Unit 5: 房間專屬互斥鎖，保護血量、彈匣與回合狀態
 
         # 對戰狀態變數
@@ -159,16 +161,27 @@ class GameRoom:
         self.alive = {}               # {username: bool}
         self.items = {}               # {username: [item_id, ...]}
         self.handcuffed = {}          # {username: bool}
-        self.saw_active = False       # 本回合是否發動鋸子（傷害加倍）
+        self.saw_active = False       # 本回合是否發動RPG（傷害加倍）
         self.turn_index = 0           # 當前行動玩家在 self.players 的索引
 
+    def assign_character(self, username: str, pool: list) -> str:
+        """從可用角色池中隨機挑選一個尚未被房內其他玩家使用的角色圖片（不重複）。"""
+        if not pool:
+            return ""
+        used = set(self.characters.values())
+        available = [c for c in pool if c not in used]
+        chosen = random.choice(available) if available else random.choice(pool)
+        self.characters[username] = chosen
+        return chosen
+
     def summary(self) -> dict:
-        """回傳大廳顯示用的房間摘要資訊（含尚缺人數）。"""
+        """回傳大廳與等待室顯示用的房間摘要資訊（含尚缺人數與角色分配）。"""
         return {
             "room_id": self.room_id,
             "room_name": self.room_name,
             "host": self.host,
             "players": list(self.players),
+            "characters": dict(self.characters),
             "current_count": len(self.players),
             "max_players": self.max_players,
             "missing_count": max(0, self.max_players - len(self.players)),
@@ -273,7 +286,7 @@ class GameRoom:
 
         elif item_id == "SAW":
             if self.saw_active:
-                return False, "本回合已經使用過鋸子，效果無法疊加", None, None, False
+                return False, "本回合已經使用過RPG，效果無法疊加", None, None, False
             self.items[username].remove(item_id)
             self.saw_active = True
             public_text = f"{username} 使用了【{item_name}】，鋸短槍管！本發若為實彈將造成 2 點傷害！"
@@ -317,7 +330,7 @@ class GameRoom:
 
         bullet = self.magazine.pop(0)
         damage = (2 if self.saw_active else 1) if bullet == "LIVE" else 0
-        self.saw_active = False  # 鋸子效果僅限當次射擊
+        self.saw_active = False  # RPG效果僅限當次射擊
 
         extra_turn = False
         extra_logs = []
@@ -381,6 +394,7 @@ class GameRoom:
             "round_blank_total": self.round_blank_total,
             "remaining_shells": len(self.magazine),
             "players": list(self.players),
+            "characters": dict(self.characters),
             "hp": dict(self.hp),
             "alive": dict(self.alive),
             "items": {p: list(self.items.get(p, [])) for p in self.players},
@@ -440,6 +454,8 @@ class SchicksalServer:
         self.online_sessions = {}            # {username: ClientSession}
         self.rooms = {}                      # {room_id: GameRoom}
         self._room_seq = 1
+        self.character_pool = discover_character_files()
+        print(f"[角色資源] 已載入角色圖片池：{self.character_pool}")
 
         # Unit 7: 初始化伺服器端 TLS 安全環境 (SSLContext)
         self.ssl_context = self._create_ssl_context()
@@ -712,29 +728,31 @@ class SchicksalServer:
             s.send(payload)
 
     def _handle_room_create(self, session: ClientSession, msg: dict):
-        """建立新房間（支援 2~4 人）並將房主自動加入。"""
+        """建立新房間（支援 2~4 人）並將房主自動加入，同時隨機分配不重複角色。"""
         if session.room_id is not None:
             session.send({"type": "ERROR", "message": "你目前已在房間中"})
             return
         room_name = msg.get("room_name", "").strip() or f"{session.username} 的命運賭桌"
         max_players = int(msg.get("max_players", 2))
         max_players = max(2, min(4, max_players))
+        self.character_pool = discover_character_files()
 
         with self.global_lock:
             room_id = f"R{self._room_seq:03d}"
             self._room_seq += 1
             room = GameRoom(room_id, room_name, session.username, max_players)
             room.players.append(session.username)
+            room.assign_character(session.username, self.character_pool)
             self.rooms[room_id] = room
             session.room_id = room_id
             room_info = room.summary()
 
-        print(f"[建立房間] {room_id} ({room_name}, 上限 {max_players} 人) by {session.username}")
+        print(f"[建立房間] {room_id} ({room_name}, 上限 {max_players} 人) by {session.username} | 角色: {room_info['characters']}")
         session.send({"type": "ROOM_UPDATE", "room": room_info, "message": f"房間建立成功！尚缺 {room_info['missing_count']} 人即可開局"})
         self._broadcast_room_list_to_lobby()
 
     def _handle_room_join(self, session: ClientSession, msg: dict):
-        """加入指定等待中的房間；若人數達標則自動發起 GAME_START 開局。"""
+        """加入指定等待中的房間並隨機分配不重複角色；若人數達標則自動發起 GAME_START 開局。"""
         if session.room_id is not None:
             session.send({"type": "ERROR", "message": "你目前已在房間中"})
             return
@@ -746,6 +764,7 @@ class SchicksalServer:
             return
 
         should_start = False
+        pool = discover_character_files()
         with room.lock:
             if room.status != "WAITING":
                 session.send({"type": "ERROR", "message": "該房間已經開始對戰"})
@@ -754,6 +773,7 @@ class SchicksalServer:
                 session.send({"type": "ERROR", "message": "該房間人數已滿"})
                 return
             room.players.append(session.username)
+            room.assign_character(session.username, pool)
             session.room_id = room_id
             room_info = room.summary()
             if len(room.players) == room.max_players:
@@ -771,7 +791,7 @@ class SchicksalServer:
                 for p in room.players:
                     if p in self.online_sessions:
                         self.online_sessions[p].state = STATE_IN_GAME
-            print(f"[對戰開始] 房間 {room_id} 成員：{room.players}")
+            print(f"[對戰開始] 房間 {room_id} 成員：{room.players} | 角色：{room.characters}")
             self._broadcast_to_room(room, {"type": "GAME_START", "state": game_state})
 
         self._broadcast_room_list_to_lobby()
@@ -909,6 +929,7 @@ class SchicksalServer:
                 room.alive[session.username] = False
                 room.hp[session.username] = 0
                 room.players.remove(session.username)
+                room.characters.pop(session.username, None)
                 tag = "異常斷線" if is_abnormal else "主動離場"
                 disconnect_msg = f"玩家 {session.username} {tag}，已判定淘汰！"
 
@@ -923,6 +944,7 @@ class SchicksalServer:
                     updated_state = room.build_game_state(disconnect_msg)
             else:
                 room.players.remove(session.username)
+                room.characters.pop(session.username, None)
                 if not room.players:
                     room_empty = True
                 else:

@@ -7,6 +7,7 @@ protocol.py - Schicksal（命運）共用通訊協定與封包拆裝模組
 """
 
 import json
+import os
 import socket
 import ssl
 import struct
@@ -38,11 +39,37 @@ MAX_ITEMS = 4                     # 每位玩家最多可同時持有的道具�
 ITEM_INFO = {
     "MAGNIFIER": ("放大鏡", "透視下一發子彈為實彈或空包彈（僅自己可見）"),
     "HANDCUFFS": ("手銬", "指定一名對手，強制跳過其下一個回合"),
-    "SAW":       ("鋸子", "使本回合實彈傷害加倍（扣除 2 點血量）"),
+    "SAW":       ("RPG", "使本回合實彈傷害加倍（扣除 2 點血量）"),
     "DRINK":     ("飲料", "直接退除當前膛內子彈並向全場公開其類型"),
     "CIGARETTE": ("香菸", "回復自己 1 點生命值（不超過上限）"),
 }
 ALL_ITEMS = list(ITEM_INFO.keys())
+
+# ==================== 角色圖片資源設定 ====================
+CHARACTER_DIR = "characters"      # 建議將所有角色 PNG 放入此資料夾（例如 characters/BlondeFemale.png）
+DEFAULT_CHARACTERS = ["BlondeFemale.png"]  # 若資料夾尚未建立時的預設後備清單
+
+
+def discover_character_files(base_dir: str = None) -> list:
+    """
+    自動掃描角色圖片資料夾（預設為 characters/）內的所有 .png 檔。
+    若資料夾不存在或為空，則回退檢查專案根目錄與 DEFAULT_CHARACTERS。
+    """
+    if base_dir is None:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+
+    char_folder = os.path.join(base_dir, CHARACTER_DIR)
+    if os.path.isdir(char_folder):
+        files = sorted(
+            f for f in os.listdir(char_folder)
+            if f.lower().endswith(".png") and not f.startswith(".")
+        )
+        if files:
+            return files
+
+    # 若尚未建立 characters/ 資料夾，檢查預設圖檔是否存在於同層目錄
+    fallback = [f for f in DEFAULT_CHARACTERS if os.path.exists(os.path.join(base_dir, f))]
+    return fallback if fallback else list(DEFAULT_CHARACTERS)
 
 
 # ==================== Unit 2: 封包打包與拆包核心函式 ====================
