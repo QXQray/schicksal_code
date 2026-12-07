@@ -1,0 +1,1580 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCHICKSAL（命運）｜多人連線俄羅斯輪盤</title>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #171d27;
+      --panel-2: #1e2633;
+      --border: #323e52;
+      --gold: #e6b84c;
+      --gold-dim: #a8832c;
+      --green: #2e7d52;
+      --green-hover: #389663;
+      --blue: #366396;
+      --blue-hover: #4278b5;
+      --purple: #6e4691;
+      --purple-hover: #8355ac;
+      --red: #c43838;
+      --red-hover: #df4d4d;
+      --text: #e8edf5;
+      --muted: #8f9bb0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: radial-gradient(circle at top, #18202c 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hidden { display: none !important; }
+
+    /* 共用元件 */
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+      font-family: inherit;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-green { background: var(--green); }
+    .btn-green:hover:not(:disabled) { background: var(--green-hover); }
+    .btn-blue { background: var(--blue); }
+    .btn-blue:hover:not(:disabled) { background: var(--blue-hover); }
+    .btn-purple { background: var(--purple); }
+    .btn-purple:hover:not(:disabled) { background: var(--purple-hover); }
+    .btn-red { background: var(--red); }
+    .btn-red:hover:not(:disabled) { background: var(--red-hover); }
+    .btn-gold { background: var(--gold); color: #12161f; }
+    .btn-gold:hover:not(:disabled) { background: #f2c863; }
+    .btn-amber { background: #b47828; }
+    .btn-amber:hover:not(:disabled) { background: #cf8c32; }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover:not(:disabled) { background: var(--panel-2); }
+
+    input[type="text"], input[type="password"], input[type="number"] {
+      background: #121720;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 10px 14px;
+      font-size: 15px;
+      outline: none;
+      font-family: inherit;
+      width: 100%;
+    }
+    input:focus { border-color: var(--gold); }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .msg-error { color: #ff6b6b; font-size: 14px; min-height: 20px; margin-top: 10px; }
+    .msg-ok { color: #52d68a; font-size: 14px; min-height: 20px; margin-top: 10px; }
+
+    /* 置中頁（連線 / 認證） */
+    .center-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+    .brand-title {
+      font-size: clamp(32px, 5vw, 48px);
+      font-weight: 800;
+      color: var(--gold);
+      letter-spacing: 3px;
+      margin-bottom: 10px;
+    }
+    .brand-sub {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 32px;
+    }
+
+    .connect-box { width: 100%; max-width: 520px; }
+    .connect-row {
+      display: grid;
+      grid-template-columns: 1fr 120px;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .connect-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .udp-list {
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+    }
+    .udp-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+    .udp-item:hover { border-color: var(--gold); }
+
+    .auth-box { width: 100%; max-width: 420px; text-align: left; }
+    .auth-box h2 { color: var(--gold); margin-bottom: 18px; text-align: center; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+
+    /* 頂部列 */
+    .topbar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .topbar-title { color: var(--gold); font-weight: 800; font-size: 20px; letter-spacing: 1px; }
+    .badge {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .badge-gold { border-color: var(--gold-dim); color: var(--gold); }
+
+    /* 大廳 */
+    .lobby-grid {
+      flex: 1;
+      max-width: 1120px;
+      width: 100%;
+      margin: 20px auto;
+      padding: 0 18px;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .section-head h3 { color: var(--gold); font-size: 18px; }
+    .room-list { display: flex; flex-direction: column; gap: 10px; max-height: 62vh; overflow-y: auto; }
+    .room-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .room-meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .player-count-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+    .count-btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .count-btn.active { border-color: var(--gold); background: rgba(230, 184, 76, 0.16); color: var(--gold); }
+
+    /* 等待室 & 對戰頁共用雙欄 */
+    .split-layout {
+      flex: 1;
+      max-width: 1320px;
+      width: 100%;
+      margin: 16px auto;
+      padding: 0 16px 20px;
+      display: grid;
+      grid-template-columns: 1.85fr 1fr;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    /* 等待室 */
+    .seat-list { display: flex; flex-direction: column; gap: 10px; margin: 18px 0; }
+    .seat-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .seat-left { display: flex; align-items: center; gap: 12px; }
+    .seat-avatar {
+      width: 46px;
+      height: 46px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: #141a24;
+      flex-shrink: 0;
+    }
+    .seat-avatar-fallback {
+      width: 46px;
+      height: 46px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1c2432;
+      color: var(--gold);
+      font-weight: 800;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* 對戰區 */
+    .game-hud {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .shell-live { color: #ff6b6b; font-weight: 700; }
+    .shell-blank { color: #6bb5ff; font-weight: 700; }
+    .turn-banner {
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .turn-banner.my-turn {
+      background: rgba(230, 184, 76, 0.18);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .handcuff-tip {
+      background: rgba(54, 99, 150, 0.28);
+      border: 1px solid #6bb5ff;
+      color: #bfe0ff;
+      border-radius: 8px;
+      padding: 9px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+
+    /* 玩家狀態與角色方框區（固定為 4 人卡片寬度，2~3 人時自動置中對齊） */
+    .players-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .player-slot {
+      flex: 0 0 calc((100% - 36px) / 4);
+      max-width: 195px;
+      min-width: 160px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .player-info-top {
+      padding: 2px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .player-name-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .player-name { font-weight: 700; font-size: 16px; }
+    .player-name.is-me { color: var(--gold); }
+    .hearts { font-size: 14px; letter-spacing: 1px; color: #52d68a; font-weight: 600; }
+    .hearts.dead-text { color: #ff6b6b; }
+    .player-sub { font-size: 13px; color: var(--muted); }
+    .player-sub.cuffed { color: #eb8c46; font-weight: 600; }
+
+    .char-frame {
+      position: relative;
+      height: 185px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #242c3e;
+      border: 2px solid #5f6e87;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .char-frame.active-turn {
+      border: 3px solid var(--gold);
+      box-shadow: 0 0 18px rgba(230, 184, 76, 0.28);
+    }
+    .char-frame.target-highlight {
+      border: 3px solid #6bb5ff;
+      box-shadow: 0 0 16px rgba(107, 181, 255, 0.35);
+    }
+    .char-frame.dead {
+      background: #1a1a1e;
+      border-color: #3c3c42;
+    }
+    .char-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .char-frame.dead .char-img {
+      opacity: 0.35;
+      filter: grayscale(0.85);
+    }
+    .char-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 46px;
+      font-weight: 800;
+      color: rgba(232, 237, 245, 0.22);
+      user-select: none;
+    }
+    .char-gradient {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(10, 14, 22, 0.85) 0%, rgba(10, 14, 22, 0.1) 50%, transparent 100%);
+      pointer-events: none;
+    }
+    .char-action-wrap {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 2;
+    }
+    .char-action-wrap .btn {
+      width: 100%;
+      padding: 8px 10px;
+      font-size: 13px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 中央命運賭桌與武器視覺區（比照 client.py） */
+    .table-stage {
+      background: linear-gradient(180deg, #1b242e 0%, #151c24 100%);
+      border: 2px solid #485a6c;
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      min-height: 178px;
+      justify-content: space-between;
+    }
+    .table-stage.rpg-active {
+      border-color: #f56e4b;
+      box-shadow: 0 0 22px rgba(245, 110, 75, 0.22);
+    }
+    .table-hint {
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .table-hint.rpg-text {
+      color: #f56e4b;
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .weapon-visual {
+      height: 88px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+    .weapon-img {
+      max-width: 340px;
+      max-height: 88px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.6));
+      transition: transform 0.2s ease;
+    }
+    .table-stage.rpg-active .weapon-img {
+      filter: drop-shadow(0 0 16px rgba(245, 110, 75, 0.55));
+      transform: scale(1.74);
+    }
+    /* 後備幾何槍枝 */
+    .fallback-gun {
+      position: relative;
+      width: 300px;
+      height: 54px;
+    }
+    .fallback-gun .stock {
+      position: absolute; left: 0; top: 14px; width: 78px; height: 34px;
+      background: #73482a; border-radius: 6px;
+    }
+    .fallback-gun .barrel {
+      position: absolute; left: 68px; top: 10px; width: 230px; height: 22px;
+      background: #a5afbe; border-radius: 4px;
+    }
+    .table-stage.rpg-active .fallback-gun .barrel {
+      background: #e15f3c;
+    }
+    .fallback-gun .guard {
+      position: absolute; left: 118px; top: 32px; width: 75px; height: 14px;
+      background: #5f6978; border-radius: 3px;
+    }
+
+    .private-banner {
+      width: 100%;
+      max-width: 520px;
+      background: #30224e;
+      border: 2px solid var(--gold);
+      color: var(--gold);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 15px;
+      animation: pulseGold 1.2s infinite alternate;
+    }
+    @keyframes pulseGold {
+      from { box-shadow: 0 0 8px rgba(230, 184, 76, 0.25); }
+      to { box-shadow: 0 0 20px rgba(230, 184, 76, 0.55); }
+    }
+    .table-status-line {
+      font-size: 13px;
+      min-height: 20px;
+      color: var(--gold);
+    }
+
+    /* 道具欄 */
+    .items-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .items-panel h4 { color: var(--gold); margin-bottom: 10px; font-size: 15px; }
+    .items-bar { display: flex; flex-wrap: wrap; gap: 10px; min-height: 46px; align-items: center; }
+    .item-btn {
+      background: #30486c;
+      border: 1px solid #6b88b4;
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: 600;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .item-btn:hover:not(:disabled) { background: #46699b; border-color: var(--gold); }
+    .item-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .item-desc-bar {
+      margin-top: 10px;
+      min-height: 20px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* 右側紀錄與聊天面板 */
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: calc(100vh - 108px);
+      min-height: 520px;
+    }
+    .scroll-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .scroll-panel h4 {
+      color: var(--gold);
+      font-size: 15px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .scroll-hint { font-size: 12px; color: var(--muted); font-weight: 400; }
+    .scroll-body {
+      flex: 1;
+      overflow-y: auto;
+      background: #11161f;
+      border: 1px solid #242d3d;
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 14px;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    .log-entry { padding: 4px 6px; border-radius: 6px; }
+    .log-live { background: rgba(217, 75, 75, 0.16); color: #ff9c9c; }
+    .log-blank { background: rgba(54, 99, 150, 0.18); color: #a7d1ff; }
+    .log-item { background: rgba(230, 184, 76, 0.14); color: #f6d57a; }
+    .log-sys { color: #b9c4d6; }
+
+    .chat-input-row { display: flex; gap: 8px; margin-top: 10px; }
+    .chat-sender { color: var(--gold); font-weight: 700; }
+    .chat-time { color: var(--muted); font-size: 12px; margin-right: 6px; }
+
+    .tag { padding: 2px 8px; border-radius: 6px; background: var(--panel-2); color: var(--muted); font-size: 12px; }
+    .tag-me { background: rgba(230, 184, 76, 0.22); color: var(--gold); }
+
+    /* 彈窗 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 14, 0.78);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 999;
+    }
+    .modal-card {
+      background: var(--panel);
+      border: 2px solid var(--gold);
+      border-radius: 14px;
+      padding: 26px;
+      max-width: 440px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+    }
+    .modal-card.danger { border-color: var(--red); }
+    .modal-card h2 { color: var(--gold); margin-bottom: 12px; }
+    .modal-card.danger h2 { color: #ff7070; }
+    .modal-card p { color: var(--text); margin-bottom: 12px; line-height: 1.6; }
+
+    /* 開槍閃光效果 */
+    .flash-live { animation: flashRed 0.4s ease; }
+    .flash-blank { animation: flashBlue 0.35s ease; }
+    @keyframes flashRed {
+      0% { box-shadow: inset 0 0 90px rgba(255, 60, 60, 0.65); }
+      100% { box-shadow: none; }
+    }
+    @keyframes flashBlue {
+      0% { box-shadow: inset 0 0 70px rgba(110, 180, 230, 0.45); }
+      100% { box-shadow: none; }
+    }
+
+    @media (max-width: 960px) {
+      .lobby-grid, .split-layout { grid-template-columns: 1fr; }
+      .side-stack { height: auto; min-height: 0; }
+      .scroll-body { max-height: 240px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ================= 1. 連線畫面 ================= -->
+  <section id="view-connect" class="center-screen">
+    <div class="brand-title">SCHICKSAL（命運）</div>
+    <div class="brand-sub">多人連線回合制俄羅斯輪盤 ｜ TLS 加密 + 網頁橋接版</div>
+
+    <div class="connect-box card">
+      <div class="connect-row">
+        <input id="in-host" type="text" value="127.0.0.1" placeholder="伺服器 IP 或網址" />
+        <input id="in-port" type="number" value="55555" placeholder="Port" />
+      </div>
+      <div class="connect-actions">
+        <button id="btn-connect" class="btn btn-green">建立 TLS 安全連線</button>
+        <button id="btn-udp" class="btn btn-blue">搜尋區網伺服器 (UDP)</button>
+      </div>
+      <div id="connect-msg" class="msg-error"></div>
+      <div id="udp-list" class="udp-list"></div>
+    </div>
+  </section>
+
+  <!-- ================= 2. 會員認證畫面 ================= -->
+  <section id="view-auth" class="center-screen hidden">
+    <div class="brand-title" style="font-size:32px; margin-bottom:18px;">SCHICKSAL（命運）</div>
+    <div class="auth-box card">
+      <h2>TLS 安全會員認證</h2>
+      <div class="field">
+        <label for="in-user">玩家帳號</label>
+        <input id="in-user" type="text" placeholder="請輸入帳號 (1~16字)" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="in-pass">密碼</label>
+        <input id="in-pass" type="password" placeholder="請輸入密碼 (至少3碼)" autocomplete="current-password" />
+      </div>
+      <div class="connect-actions" style="margin-top: 14px;">
+        <button id="btn-login" class="btn btn-green">登入大廳</button>
+        <button id="btn-register" class="btn btn-blue">註冊新帳號</button>
+      </div>
+      <button id="btn-auth-back" class="btn btn-ghost" style="width:100%; margin-top:10px;">中斷並返回連線頁</button>
+      <div id="auth-msg" class="msg-error"></div>
+    </div>
+  </section>
+
+  <!-- ================= 共用頂部狀態列（大廳/等待/對戰） ================= -->
+  <header id="app-topbar" class="topbar hidden">
+    <div class="topbar-left">
+      <span class="topbar-title">SCHICKSAL</span>
+      <span id="top-user" class="badge badge-gold">玩家：-</span>
+      <span id="top-stats" class="badge">戰績：0 勝 / 0 敗</span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button id="btn-sound" class="btn btn-ghost" style="padding:6px 12px; font-size:13px;">🔊 音效：開</button>
+      <button id="btn-leave-game" class="btn btn-amber hidden" style="padding:6px 12px; font-size:13px;">離開房間</button>
+      <button id="btn-disconnect" class="btn btn-red" style="padding:6px 12px; font-size:13px;">登出中斷</button>
+    </div>
+  </header>
+
+  <!-- ================= 3. 遊戲大廳 ================= -->
+  <section id="view-lobby" class="lobby-grid hidden">
+    <div class="card">
+      <div class="section-head">
+        <h3>線上對戰房間</h3>
+        <button id="btn-refresh-rooms" class="btn btn-blue" style="padding:6px 14px; font-size:13px;">重新整理</button>
+      </div>
+      <div id="room-list" class="room-list">
+        <p style="color:var(--muted);">載入房間列表中...</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h3>建立新房間</h3>
+      </div>
+      <div class="field">
+        <label for="in-room-name">房間名稱</label>
+        <input id="in-room-name" type="text" placeholder="例如：命運決鬥房" maxlength="18" />
+      </div>
+      <div class="field">
+        <label>對戰人數</label>
+        <div class="player-count-btns">
+          <button type="button" class="count-btn active" data-max="2">2 人局</button>
+          <button type="button" class="count-btn" data-max="3">3 人局</button>
+          <button type="button" class="count-btn" data-max="4">4 人局</button>
+        </div>
+      </div>
+      <button id="btn-create-room" class="btn btn-gold" style="width:100%;">建立並進入房間</button>
+      <div id="lobby-msg" class="msg-error"></div>
+    </div>
+  </section>
+
+  <!-- ================= 4. 等待室 ================= -->
+  <section id="view-waiting" class="split-layout hidden">
+    <div class="card">
+      <div class="section-head">
+        <h3 id="wait-room-title">房間等待中</h3>
+        <button id="btn-leave-wait" class="btn btn-red" style="padding:6px 14px; font-size:13px;">離開房間</button>
+      </div>
+      <p id="wait-status" style="color:var(--gold); font-weight:600; font-size:16px;"></p>
+      <div id="wait-seats" class="seat-list"></div>
+      <p style="color:var(--muted); font-size:13px;">人數達標後，伺服器將自動洗入彈匣、配發道具並開始對戰。</p>
+    </div>
+
+    <div class="side-stack">
+      <div class="scroll-panel">
+        <h4>即時聊天室 <span class="scroll-hint">↕ 可捲動</span></h4>
+        <div id="wait-chat-body" class="scroll-body"></div>
+        <div class="chat-input-row">
+          <input id="wait-chat-input" type="text" placeholder="輸入聊天訊息並按 Enter..." maxlength="120" />
+          <button id="wait-chat-send" class="btn btn-blue">送出</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 5. 對戰主畫面 ================= -->
+  <section id="view-game" class="split-layout hidden">
+    <div>
+      <div class="game-hud">
+        <div>
+          <span id="hud-round" style="font-weight:800; color:var(--gold); margin-right:12px;">第 1 輪</span>
+          <span id="hud-shells">本輪彈匣：-</span>
+        </div>
+        <div id="hud-turn" class="turn-banner">等待回合...</div>
+      </div>
+
+      <div id="handcuff-tip" class="handcuff-tip hidden">
+        <span>⛓️ 請點擊下方任一位「存活的對手」套上手銬（跳過其下一回合）</span>
+        <button id="btn-cancel-cuff" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;">取消</button>
+      </div>
+
+      <!-- 2~4 位玩家狀態與角色方框 -->
+      <div id="players-grid" class="players-grid"></div>
+
+      <!-- 中央命運賭桌與武器視覺區（一般槍 / RPG 動態切換） -->
+      <div id="table-stage" class="table-stage">
+        <div id="table-hint" class="table-hint">對自己擊發空包彈可獲額外一回合</div>
+        <div id="weapon-visual" class="weapon-visual"></div>
+        <div id="private-banner" class="private-banner hidden"></div>
+        <div id="table-status-line" class="table-status-line"></div>
+      </div>
+
+      <!-- 底部個人道具欄 -->
+      <div class="items-panel">
+        <h4>我的道具欄（點擊使用；滑鼠懸停可看說明）</h4>
+        <div id="items-bar" class="items-bar"></div>
+        <div id="item-desc-bar" class="item-desc-bar">將滑鼠移到道具按鈕上可查看詳細效果</div>
+      </div>
+    </div>
+
+    <div class="side-stack">
+      <div class="scroll-panel">
+        <h4>戰局事件紀錄 <span class="scroll-hint">↕ 可捲動</span></h4>
+        <div id="battle-log" class="scroll-body"></div>
+      </div>
+      <div class="scroll-panel">
+        <h4 style="color:#52d68a;">即時聊天室（隨時可發言） <span class="scroll-hint">↕ 可捲動</span></h4>
+        <div id="game-chat-body" class="scroll-body"></div>
+        <div class="chat-input-row">
+          <input id="game-chat-input" type="text" placeholder="輸入心理戰訊息..." maxlength="120" />
+          <button id="game-chat-send" class="btn btn-blue">送出</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 結算彈窗 ================= -->
+  <div id="modal-gameover" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>命運已定 — 對戰結算</h2>
+      <p id="go-winner" style="font-size:20px; font-weight:800; color:var(--gold);"></p>
+      <p id="go-reason"></p>
+      <p id="go-stats" style="color:var(--muted);"></p>
+      <button id="btn-go-lobby" class="btn btn-gold" style="width:100%; margin-top:8px;">確認並返回大廳</button>
+    </div>
+  </div>
+
+  <!-- ================= 異常斷線警示彈窗 ================= -->
+  <div id="modal-disconnect" class="modal-backdrop hidden">
+    <div class="modal-card danger">
+      <h2>連線異常中斷警示</h2>
+      <p id="dc-reason">與伺服器的連線已中斷。</p>
+      <button id="btn-dc-ok" class="btn btn-red" style="width:100%; margin-top:8px;">返回連線頁面</button>
+    </div>
+  </div>
+
+  <script>
+    const ITEM_ICONS = {
+      MAGNIFIER: "🔍",
+      SAW: "🚀",
+      HANDCUFFS: "⛓️",
+      DRINK: "🥤",
+      CIGARETTE: "🚬"
+    };
+
+    const DEFAULT_ITEM_INFO = {
+      MAGNIFIER: { name: "放大鏡", desc: "偷看膛內下一發子彈（僅自己可見）" },
+      SAW:       { name: "RPG",    desc: "本發若為實彈將造成 2 倍傷害（2 點）" },
+      HANDCUFFS: { name: "手銬",   desc: "鎖定一名對手，使其跳過下一回合" },
+      DRINK:     { name: "飲料",   desc: "直接退出膛內目前的一發子彈" },
+      CIGARETTE: { name: "香菸",   desc: "回復 1 點生命值" }
+    };
+
+    const appState = {
+      ws: null,
+      connectedToServer: false,
+      view: "connect",
+      username: "",
+      stats: { wins: 0, losses: 0 },
+      selectedMaxPlayers: 2,
+      gameState: null,
+      selectingHandcuffTarget: false,
+      leavingRoom: false,
+      privateTimer: null,
+      soundEnabled: true,
+      meta: {
+        max_hp: 4,
+        item_info: { ...DEFAULT_ITEM_INFO },
+        weapons: { normal: false, rpg: false }
+      }
+    };
+
+    // 啟動時從 web_bridge.py 載入 protocol.py 常數與武器圖片可用狀態
+    async function loadMeta() {
+      try {
+        const res = await fetch("/api/meta");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data.max_hp === "number") appState.meta.max_hp = data.max_hp;
+        if (data.item_info && Object.keys(data.item_info).length > 0) {
+          appState.meta.item_info = { ...DEFAULT_ITEM_INFO, ...data.item_info };
+        }
+        if (data.weapons) appState.meta.weapons = data.weapons;
+      } catch (_) {}
+    }
+    loadMeta();
+
+    function getItemMeta(itemId) {
+      const info = appState.meta.item_info[itemId] || DEFAULT_ITEM_INFO[itemId] || { name: itemId, desc: "" };
+      const icon = ITEM_ICONS[itemId] || "🎁";
+      return { label: `${icon} ${info.name}`, name: info.name, desc: info.desc };
+    }
+
+    function characterImgUrl(filename) {
+      if (!filename) return "";
+      return `/api/assets/character/${encodeURIComponent(filename)}`;
+    }
+
+    // 簡易 Web Audio 合成音效
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    function playSound(kind) {
+      if (!appState.soundEnabled || !AudioCtx) return;
+      try {
+        if (!audioCtx) audioCtx = new AudioCtx();
+        const now = audioCtx.currentTime;
+        if (kind === "live") {
+          const bufferSize = audioCtx.sampleRate * 0.25;
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+          }
+          const src = audioCtx.createBufferSource();
+          src.buffer = buffer;
+          const gain = audioCtx.createGain();
+          gain.gain.setValueAtTime(0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+          src.connect(gain).connect(audioCtx.destination);
+          src.start();
+        } else if (kind === "blank") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(920, now);
+          osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
+          gain.gain.setValueAtTime(0.25, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.06);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start();
+          osc.stop(now + 0.07);
+        } else if (kind === "item") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(580, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start();
+          osc.stop(now + 0.17);
+        }
+      } catch (_) {}
+    }
+
+    const $ = (id) => document.getElementById(id);
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function setView(name) {
+      appState.view = name;
+      ["connect", "auth", "lobby", "waiting", "game"].forEach((v) => {
+        $("view-" + v).classList.toggle("hidden", v !== name);
+      });
+      $("app-topbar").classList.toggle("hidden", name === "connect" || name === "auth");
+      $("btn-leave-game").classList.toggle("hidden", name !== "game");
+      if (name === "lobby") {
+        $("lobby-msg").textContent = "";
+      }
+    }
+
+    function updateTopbar() {
+      $("top-user").textContent = `玩家：${appState.username || "-"}`;
+      $("top-stats").textContent = `戰績：${appState.stats.wins} 勝 / ${appState.stats.losses} 敗`;
+    }
+
+    function setTableStatus(text, isError = false) {
+      const el = $("table-status-line");
+      el.textContent = text || "";
+      el.style.color = isError ? "#ff7676" : "var(--gold)";
+    }
+
+    function ensureWebSocket() {
+      return new Promise((resolve, reject) => {
+        if (appState.ws && appState.ws.readyState === WebSocket.OPEN) {
+          resolve(appState.ws);
+          return;
+        }
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${location.host}/ws`);
+        ws.onopen = () => {
+          appState.ws = ws;
+          resolve(ws);
+        };
+        ws.onerror = () => reject(new Error("無法連上網頁橋接伺服器（WebSocket）"));
+        ws.onmessage = (ev) => {
+          try {
+            handleServerMessage(JSON.parse(ev.data));
+          } catch (e) {
+            console.error("解析訊息失敗:", e);
+          }
+        };
+        ws.onclose = () => {
+          const wasConnected = appState.connectedToServer;
+          appState.ws = null;
+          appState.connectedToServer = false;
+          if (wasConnected && appState.view !== "connect") {
+            showDisconnectModal("與網頁橋接伺服器之連線已中斷，請重新連線。");
+          }
+        };
+      });
+    }
+
+    function sendJSON(obj) {
+      if (appState.ws && appState.ws.readyState === WebSocket.OPEN) {
+        appState.ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function showDisconnectModal(reason) {
+      appState.connectedToServer = false;
+      appState.selectingHandcuffTarget = false;
+      $("modal-gameover").classList.add("hidden");
+      $("dc-reason").textContent = reason;
+      $("modal-disconnect").classList.remove("hidden");
+    }
+
+    function appendBattleLog(text, cssClass = "log-sys") {
+      const box = $("battle-log");
+      const div = document.createElement("div");
+      div.className = `log-entry ${cssClass}`;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function appendChat(sender, text, timestamp) {
+      const html = `<div class="log-entry"><span class="chat-time">${escapeHtml(timestamp || "")}</span><span class="chat-sender">${escapeHtml(sender)}：</span>${escapeHtml(text)}</div>`;
+      ["wait-chat-body", "game-chat-body"].forEach((id) => {
+        const el = $(id);
+        el.insertAdjacentHTML("beforeend", html);
+        el.scrollTop = el.scrollHeight;
+      });
+    }
+
+    function normalizeItems(raw) {
+      if (Array.isArray(raw)) return raw;
+      if (raw && typeof raw === "object") {
+        const list = [];
+        Object.entries(raw).forEach(([k, v]) => {
+          const cnt = Number(v) || 0;
+          for (let i = 0; i < cnt; i++) list.push(k);
+        });
+        return list;
+      }
+      return [];
+    }
+
+    function renderRoomList(rooms) {
+      const container = $("room-list");
+      if (!rooms || rooms.length === 0) {
+        container.innerHTML = `<p style="color:var(--muted);">目前尚無房間，請從右側建立新房間。</p>`;
+        return;
+      }
+      container.innerHTML = rooms.map((r) => {
+        const playing = String(r.status || "").toUpperCase().includes("PLAY") || r.missing_count === 0;
+        const statusText = playing
+          ? `<span style="color:#ff8a8a;">對戰中</span>`
+          : `<span style="color:#52d68a;">等待中（尚缺 ${r.missing_count ?? Math.max(0, r.max_players - r.current_count)} 人）</span>`;
+        return `
+          <div class="room-card">
+            <div>
+              <div style="font-weight:700; font-size:16px;">${escapeHtml(r.room_name)} <span style="color:var(--muted); font-size:12px;">#${escapeHtml(r.room_id)}</span></div>
+              <div class="room-meta">房主：${escapeHtml(r.host)} ｜ 人數：${r.current_count} / ${r.max_players} ｜ ${statusText}</div>
+            </div>
+            <button class="btn btn-green" ${playing ? "disabled" : ""} onclick="joinRoom('${escapeHtml(r.room_id)}')">
+              ${playing ? "進行中" : "加入"}
+            </button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderWaitingRoom(room) {
+      $("wait-room-title").textContent = `${room.room_name || "對戰等待室"}（#${room.room_id || ""}）`;
+      const missing = room.missing_count ?? Math.max(0, (room.max_players || 2) - (room.current_count || 0));
+      $("wait-status").textContent = `目前人數：${room.current_count} / ${room.max_players}（尚缺 ${missing} 人即可自動開局）`;
+      const players = room.players || [];
+      const chars = room.characters || {};
+
+      $("wait-seats").innerHTML = players.map((p, idx) => {
+        const imgUrl = characterImgUrl(chars[p]);
+        const initial = escapeHtml(p.slice(0, 1).toUpperCase());
+        const avatarHtml = imgUrl
+          ? `<img class="seat-avatar" src="${imgUrl}" alt="${escapeHtml(p)}" onerror="this.outerHTML='<div class=&quot;seat-avatar-fallback&quot;>${initial}</div>'" />`
+          : `<div class="seat-avatar-fallback">${initial}</div>`;
+
+        return `
+          <div class="seat-item">
+            <div class="seat-left">
+              ${avatarHtml}
+              <span>座位 ${idx + 1}：<strong>${escapeHtml(p)}</strong> ${p === appState.username ? '<span class="tag tag-me">你</span>' : ""}</span>
+            </div>
+            <span>${p === room.host ? '<span class="badge badge-gold">房主</span>' : '<span style="color:var(--muted); font-size:13px;">已就緒</span>'}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderWeaponStage(sawActive) {
+      const stage = $("table-stage");
+      const hint = $("table-hint");
+      const visual = $("weapon-visual");
+
+      stage.classList.toggle("rpg-active", Boolean(sawActive));
+      hint.className = "table-hint" + (sawActive ? " rpg-text" : "");
+      hint.textContent = sawActive
+        ? "🚀 RPG 已發動：本發實彈傷害 x2！"
+        : "對自己擊發空包彈可獲額外一回合";
+
+      const fallbackHtml = `
+        <div class="fallback-gun">
+          <div class="stock"></div>
+          <div class="barrel"></div>
+          <div class="guard"></div>
+        </div>
+      `;
+
+      const kind = sawActive ? "rpg" : "normal";
+      if (appState.meta.weapons[kind]) {
+        visual.innerHTML = "";
+        const img = document.createElement("img");
+        img.className = "weapon-img";
+        img.src = `/api/assets/weapon/${kind}`;
+        img.alt = kind;
+        img.onerror = () => {
+          visual.innerHTML = fallbackHtml;
+        };
+        visual.appendChild(img);
+      } else {
+        visual.innerHTML = fallbackHtml;
+      }
+    }
+
+    function renderGame(state) {
+      if (!state) return;
+      appState.gameState = state;
+      const me = appState.username;
+      const maxHp = appState.meta.max_hp || 4;
+      const isMyTurn = state.current_turn === me && (state.alive?.[me] !== false);
+
+      if (!isMyTurn) appState.selectingHandcuffTarget = false;
+
+      $("hud-round").textContent = `第 ${state.round_num ?? 1} 輪`;
+      $("hud-shells").innerHTML = `本輪裝填：<span class="shell-live">實彈 ${state.round_live_total ?? 0}</span> ｜ <span class="shell-blank">空包彈 ${state.round_blank_total ?? 0}</span> ｜ 膛內剩餘 <strong>${state.remaining_shells ?? 0}</strong> 發`;
+
+      const turnEl = $("hud-turn");
+      turnEl.className = "turn-banner" + (isMyTurn ? " my-turn" : "");
+      turnEl.textContent = isMyTurn ? "【輪到你的回合！】" : `等待 ${state.current_turn || "-"} 行動中...`;
+
+      $("handcuff-tip").classList.toggle("hidden", !appState.selectingHandcuffTarget);
+
+      // 1. 渲染玩家狀態與角色方框區
+      const players = state.players || [];
+      const characters = state.characters || {};
+      $("players-grid").innerHTML = players.map((p) => {
+        const hp = state.hp?.[p] ?? 0;
+        const alive = state.alive?.[p] !== false && hp > 0;
+        const cuffed = Boolean(state.handcuffed?.[p]);
+        const isTurn = state.current_turn === p;
+        const isMe = p === me;
+        const canCuffThis = appState.selectingHandcuffTarget && alive && !isMe && !cuffed;
+
+        const heartsStr = alive
+          ? `HP: ${"♥".repeat(Math.max(0, hp))}${"♡".repeat(Math.max(0, maxHp - hp))} (${hp}/${maxHp})`
+          : "【已淘汰】";
+
+        const pItems = normalizeItems(state.items?.[p]);
+        const infoLine = `持有道具：${pItems.length} 件${cuffed ? "  🔒鎖定" : ""}`;
+
+        const imgUrl = characterImgUrl(characters[p]);
+        const initial = escapeHtml(p.slice(0, 1).toUpperCase());
+        const charHtml = imgUrl
+          ? `<img class="char-img" src="${imgUrl}" alt="${escapeHtml(p)}" onerror="this.outerHTML='<div class=&quot;char-placeholder&quot;>${initial}</div>'" />`
+          : `<div class="char-placeholder">${initial}</div>`;
+
+        let btnLabel = "";
+        let btnClass = "btn-red";
+        let btnDisabled = !(isMyTurn && alive);
+        let btnClick = `shootTarget('${escapeHtml(p)}')`;
+
+        if (appState.selectingHandcuffTarget) {
+          btnLabel = (!isMe && alive && !cuffed) ? "套上手銬" : "不可選擇";
+          btnClass = "btn-amber";
+          btnDisabled = !(isMyTurn && alive && !isMe && !cuffed);
+          btnClick = `confirmHandcuff('${escapeHtml(p)}')`;
+        } else {
+          btnLabel = isMe ? "朝自己開槍" : "朝對手開槍";
+          btnClass = isMe ? "btn-purple" : "btn-red";
+        }
+
+        return `
+          <div class="player-slot">
+            <div class="player-info-top">
+              <div class="player-name-row">
+                <span class="player-name ${isMe ? "is-me" : ""}">${escapeHtml(p)}${isMe ? " (你)" : ""}</span>
+              </div>
+              <div class="hearts ${alive ? "" : "dead-text"}">${heartsStr}</div>
+              <div class="player-sub ${cuffed ? "cuffed" : ""}">${infoLine}</div>
+            </div>
+            <div class="char-frame ${isTurn ? "active-turn" : ""} ${alive ? "" : "dead"} ${canCuffThis ? "target-highlight" : ""}">
+              ${charHtml}
+              <div class="char-gradient"></div>
+              <div class="char-action-wrap">
+                <button class="btn ${btnClass}" ${btnDisabled ? "disabled" : ""} onclick="${btnClick}">${btnLabel}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      // 2. 渲染中央武器區
+      renderWeaponStage(Boolean(state.saw_active));
+
+      // 3. 渲染底部個人道具欄
+      const myItems = normalizeItems(state.items?.[me]);
+      const itemsBar = $("items-bar");
+      if (myItems.length === 0) {
+        itemsBar.innerHTML = `<span style="color:var(--muted); font-size:14px;">本輪道具已用盡，等待下輪重新補發。</span>`;
+      } else {
+        itemsBar.innerHTML = myItems.map((it) => {
+          const meta = getItemMeta(it);
+          const safeDesc = escapeHtml(`【${meta.name}】${meta.desc}`);
+          return `<button class="item-btn" title="${safeDesc}" ${isMyTurn ? "" : "disabled"}
+            onmouseenter="showItemDesc('${safeDesc}')"
+            onmouseleave="showItemDesc('')"
+            onclick="useItem('${escapeHtml(it)}')">${escapeHtml(meta.label)}</button>`;
+        }).join("");
+      }
+    }
+
+    window.showItemDesc = (text) => {
+      $("item-desc-bar").textContent = text || "將滑鼠移到道具按鈕上可查看詳細效果";
+    };
+
+    function showPrivateBanner(text) {
+      const el = $("private-banner");
+      el.textContent = text;
+      el.classList.remove("hidden");
+      if (appState.privateTimer) clearTimeout(appState.privateTimer);
+      appState.privateTimer = setTimeout(() => el.classList.add("hidden"), 6000);
+    }
+
+    // 處理伺服器與橋接器推播的訊息
+    function handleServerMessage(msg) {
+      const type = msg.type;
+
+      if (type === "BRIDGE_CONNECT_RES") {
+        $("btn-connect").disabled = false;
+        if (msg.ok) {
+          appState.connectedToServer = true;
+          $("connect-msg").textContent = "";
+          $("auth-msg").textContent = "";
+          setView("auth");
+        } else {
+          $("connect-msg").className = "msg-error";
+          $("connect-msg").textContent = msg.message || "連線失敗";
+        }
+        return;
+      }
+
+      if (type === "BRIDGE_DISCONNECTED") {
+        if (msg.manual) {
+          appState.connectedToServer = false;
+          setView("connect");
+        } else if (appState.view !== "connect") {
+          showDisconnectModal(msg.message || "與遊戲伺服器之連線異常中斷。");
+        }
+        return;
+      }
+
+      if (type === "AUTH_RES") {
+        const action = String(msg.action || "").toUpperCase();
+        const msgEl = $("auth-msg");
+        if (msg.ok) {
+          if (action.includes("REGISTER")) {
+            msgEl.className = "msg-ok";
+            msgEl.textContent = msg.message || "註冊成功！請點擊登入大廳。";
+          } else {
+            appState.username = msg.username || $("in-user").value.trim();
+            if (msg.stats) {
+              appState.stats = {
+                wins: msg.stats.wins ?? 0,
+                losses: msg.stats.losses ?? 0
+              };
+            }
+            updateTopbar();
+            setView("lobby");
+            sendJSON({ type: "ROOM_LIST" });
+          }
+        } else {
+          msgEl.className = "msg-error";
+          msgEl.textContent = msg.message || "認證失敗";
+        }
+        return;
+      }
+
+      if (type === "ROOM_LIST_RES") {
+        if (appState.leavingRoom) {
+          appState.leavingRoom = false;
+          setView("lobby");
+        }
+        renderRoomList(msg.rooms || []);
+        return;
+      }
+
+      if (type === "LEFT_ROOM") {
+        appState.leavingRoom = false;
+        appState.gameState = null;
+        appState.selectingHandcuffTarget = false;
+        setView("lobby");
+        sendJSON({ type: "ROOM_LIST" });
+        return;
+      }
+
+      if (type === "ROOM_UPDATE") {
+        if (!msg.room) {
+          appState.leavingRoom = false;
+          setView("lobby");
+          sendJSON({ type: "ROOM_LIST" });
+          return;
+        }
+        if (appState.view !== "game") {
+          if (appState.view !== "waiting") {
+            $("wait-chat-body").innerHTML = "";
+            $("game-chat-body").innerHTML = "";
+          }
+          setView("waiting");
+        }
+        renderWaitingRoom(msg.room);
+        if (msg.message) appendChat("系統", msg.message, "");
+        return;
+      }
+
+      if (type === "GAME_START") {
+        $("battle-log").innerHTML = "";
+        $("modal-gameover").classList.add("hidden");
+        $("private-banner").classList.add("hidden");
+        setTableStatus("命運輪盤已啟動！");
+        setView("game");
+        if (msg.state?.notice) appendBattleLog(msg.state.notice, "log-item");
+        renderGame(msg.state);
+        playSound("item");
+        return;
+      }
+
+      if (type === "SHOOT_RESULT") {
+        const isLive = String(msg.bullet || "").toUpperCase().includes("LIVE") || msg.bullet === "實彈" || msg.damage > 0;
+        playSound(isLive ? "live" : "blank");
+        const flashCls = isLive ? "flash-live" : "flash-blank";
+        document.body.classList.remove("flash-live", "flash-blank");
+        void document.body.offsetWidth;
+        document.body.classList.add(flashCls);
+
+        if (msg.message) {
+          appendBattleLog(msg.message, isLive ? "log-live" : "log-blank");
+          setTableStatus("");
+        }
+        if (msg.state) {
+          if (msg.state.notice && msg.state.notice !== msg.message) {
+            appendBattleLog(msg.state.notice, "log-item");
+          }
+          renderGame(msg.state);
+        }
+        return;
+      }
+
+      if (type === "ITEM_PRIVATE") {
+        playSound("item");
+        const txt = msg.message || `放大鏡透視結果：下一發子彈是【${msg.next_bullet}】！`;
+        showPrivateBanner(txt);
+        appendBattleLog(`🔒 [私密] ${txt}`, "log-item");
+        return;
+      }
+
+      if (type === "ITEM_BROADCAST") {
+        playSound("item");
+        if (msg.message) appendBattleLog(msg.message, "log-item");
+        if (msg.state) renderGame(msg.state);
+        return;
+      }
+
+      if (type === "PLAYER_DISCONNECT") {
+        if (msg.message) {
+          appendBattleLog(`⚠️ ${msg.message}`, "log-live");
+          setTableStatus(msg.message, true);
+        }
+        if (msg.state) renderGame(msg.state);
+        return;
+      }
+
+      if (type === "CHAT_MSG") {
+        appendChat(msg.sender || "玩家", msg.text || "", msg.timestamp || "");
+        return;
+      }
+
+      if (type === "GAME_OVER") {
+        if (msg.stats) {
+          const s = msg.stats[appState.username] || msg.stats;
+          if (typeof s.wins === "number" || typeof s.losses === "number") {
+            appState.stats = { wins: s.wins ?? appState.stats.wins, losses: s.losses ?? appState.stats.losses };
+            updateTopbar();
+          }
+        }
+        $("go-winner").textContent = msg.winner ? `🏆 勝者：${msg.winner}` : "對戰結束";
+        $("go-reason").textContent = msg.reason || "";
+        $("go-stats").textContent = `你的最新戰績：${appState.stats.wins} 勝 / ${appState.stats.losses} 敗`;
+        $("modal-gameover").classList.remove("hidden");
+        return;
+      }
+
+      if (type === "ERROR") {
+        const text = msg.message || "操作失敗";
+        if (appState.view === "lobby") $("lobby-msg").textContent = text;
+        else if (appState.view === "game") {
+          appendBattleLog(`⚠️ ${text}`, "log-live");
+          setTableStatus(text, true);
+        } else if (appState.view === "auth") {
+          $("auth-msg").textContent = text;
+        }
+      }
+    }
+
+    // 遊戲互動函式
+    window.joinRoom = (roomId) => {
+      sendJSON({ type: "ROOM_JOIN", room_id: roomId });
+    };
+
+    window.shootTarget = (targetId) => {
+      sendJSON({ type: "SHOOT", target_id: targetId });
+    };
+
+    window.useItem = (itemId) => {
+      const state = appState.gameState;
+      const maxHp = appState.meta.max_hp || 4;
+      if (!state) return;
+
+      if (itemId === "CIGARETTE" && (state.hp?.[appState.username] ?? 0) >= maxHp) {
+        setTableStatus("目前血量已滿，無需使用香菸！", true);
+        return;
+      }
+      if (itemId === "SAW" && state.saw_active) {
+        setTableStatus("本回合已經使用過 RPG！", true);
+        return;
+      }
+      if (itemId === "HANDCUFFS") {
+        const aliveOpponents = (state.players || []).filter(
+          (p) => p !== appState.username && state.alive?.[p] !== false && !state.handcuffed?.[p]
+        );
+        if (aliveOpponents.length === 0) {
+          setTableStatus("目前沒有可施放手銬的對象。", true);
+          return;
+        }
+        if (aliveOpponents.length === 1) {
+          sendJSON({ type: "USE_ITEM", item_id: "HANDCUFFS", target_id: aliveOpponents[0] });
+          return;
+        }
+        appState.selectingHandcuffTarget = true;
+        renderGame(state);
+        return;
+      }
+      sendJSON({ type: "USE_ITEM", item_id: itemId });
+    };
+
+    window.confirmHandcuff = (targetId) => {
+      appState.selectingHandcuffTarget = false;
+      sendJSON({ type: "USE_ITEM", item_id: "HANDCUFFS", target_id: targetId });
+      renderGame(appState.gameState);
+    };
+
+    // 事件綁定
+    $("btn-connect").addEventListener("click", async () => {
+      const host = $("in-host").value.trim();
+      const port = parseInt($("in-port").value, 10) || 55555;
+      $("connect-msg").className = "msg-ok";
+      $("connect-msg").textContent = "正在建立 TLS 安全連線...";
+      $("btn-connect").disabled = true;
+      try {
+        await ensureWebSocket();
+        sendJSON({ bridge_cmd: "CONNECT", host, port });
+      } catch (err) {
+        $("btn-connect").disabled = false;
+        $("connect-msg").className = "msg-error";
+        $("connect-msg").textContent = err.message;
+      }
+    });
+
+    $("btn-udp").addEventListener("click", async () => {
+      $("connect-msg").className = "msg-ok";
+      $("connect-msg").textContent = "正在發送 UDP 區網廣播搜尋...";
+      $("udp-list").innerHTML = "";
+      try {
+        const res = await fetch("/api/discover");
+        const data = await res.json();
+        const servers = data.servers || [];
+        if (servers.length === 0) {
+          $("connect-msg").className = "msg-error";
+          $("connect-msg").textContent = "未搜尋到區網伺服器，請確認 server.py 已啟動或直接輸入 IP 連線。";
+          return;
+        }
+        $("connect-msg").textContent = `找到 ${servers.length} 台區網伺服器，點擊即可帶入並連線：`;
+        $("udp-list").innerHTML = servers.map((s) => `
+          <div class="udp-item" onclick="pickUdpServer('${escapeHtml(s.host)}', ${Number(s.port)})">
+            <div>
+              <strong>${escapeHtml(s.name)}</strong>
+              <div style="font-size:12px; color:var(--muted);">${escapeHtml(s.host)}:${s.port}</div>
+            </div>
+            <span class="badge">房間 ${s.rooms} ｜ 線上 ${s.players}</span>
+          </div>
+        `).join("");
+      } catch (err) {
+        $("connect-msg").className = "msg-error";
+        $("connect-msg").textContent = "UDP 搜尋失敗：" + err.message;
+      }
+    });
+
+    window.pickUdpServer = (host, port) => {
+      $("in-host").value = host;
+      $("in-port").value = port;
+      $("btn-connect").click();
+    };
+
+    function submitAuth(type) {
+      const username = $("in-user").value.trim();
+      const password = $("in-pass").value;
+      if (!username || !password) {
+        $("auth-msg").className = "msg-error";
+        $("auth-msg").textContent = "請輸入帳號與密碼。";
+        return;
+      }
+      sendJSON({ type, username, password });
+    }
+    $("btn-login").addEventListener("click", () => submitAuth("AUTH_LOGIN"));
+    $("btn-register").addEventListener("click", () => submitAuth("AUTH_REGISTER"));
+    $("in-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") submitAuth("AUTH_LOGIN"); });
+
+    $("btn-auth-back").addEventListener("click", () => sendJSON({ bridge_cmd: "DISCONNECT" }));
+    $("btn-disconnect").addEventListener("click", () => sendJSON({ bridge_cmd: "DISCONNECT" }));
+
+    $("btn-sound").addEventListener("click", () => {
+      appState.soundEnabled = !appState.soundEnabled;
+      $("btn-sound").textContent = appState.soundEnabled ? "🔊 音效：開" : "🔇 音效：關";
+    });
+
+    document.querySelectorAll(".count-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".count-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        appState.selectedMaxPlayers = parseInt(btn.dataset.max, 10);
+      });
+    });
+
+    $("btn-refresh-rooms").addEventListener("click", () => sendJSON({ type: "ROOM_LIST" }));
+    $("btn-create-room").addEventListener("click", () => {
+      const roomName = $("in-room-name").value.trim() || `${appState.username} 的房間`;
+      sendJSON({ type: "ROOM_CREATE", room_name: roomName, max_players: appState.selectedMaxPlayers });
+    });
+
+    function leaveCurrentRoom() {
+      appState.leavingRoom = true;
+      sendJSON({ type: "ROOM_LEAVE" });
+    }
+    $("btn-leave-wait").addEventListener("click", leaveCurrentRoom);
+    $("btn-leave-game").addEventListener("click", leaveCurrentRoom);
+
+    $("btn-cancel-cuff").addEventListener("click", () => {
+      appState.selectingHandcuffTarget = false;
+      renderGame(appState.gameState);
+    });
+
+    function bindChat(inputId, btnId) {
+      const sendChat = () => {
+        const el = $(inputId);
+        const text = el.value.trim();
+        if (!text) return;
+        sendJSON({ type: "CHAT_MSG", text });
+        el.value = "";
+      };
+      $(btnId).addEventListener("click", sendChat);
+      $(inputId).addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+    }
+    bindChat("wait-chat-input", "wait-chat-send");
+    bindChat("game-chat-input", "game-chat-send");
+
+    $("btn-go-lobby").addEventListener("click", () => {
+      $("modal-gameover").classList.add("hidden");
+      appState.gameState = null;
+      setView("lobby");
+      sendJSON({ type: "ROOM_LIST" });
+    });
+
+    $("btn-dc-ok").addEventListener("click", () => {
+      $("modal-disconnect").classList.add("hidden");
+      setView("connect");
+    });
+  </script>
+</body>
+</html>
