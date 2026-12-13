@@ -150,6 +150,7 @@ class GameRoom:
         self.status = "WAITING"       # WAITING / PLAYING
         self.players = []             # 房間內玩家帳號清單（維持加入順序）
         self.characters = {}          # {username: 角色圖檔名稱}，同房內不重複隨機指派
+        self.background = ""          # 存放本局隨機挑選的背景圖檔名稱
         self.lock = threading.Lock()  # Unit 5: 房間專屬互斥鎖，保護血量、彈匣與回合狀態
 
         # 對戰狀態變數
@@ -198,10 +199,23 @@ class GameRoom:
         """回傳目前所有存活的玩家名單。"""
         return [p for p in self.players if self.alive.get(p, False)]
 
+    @staticmethod
+    def _discover_backgrounds() -> list:
+        """自動掃描 backgrounds/ 或同層目錄中的背景圖片。"""
+        base_dir = os.path.dirname(os.path.abspath(__file__))         # 取得 server.py 所在目錄
+        bg_dir = os.path.join(base_dir, "backgrounds")                # 優先檢查 backgrounds 子資料夾
+        if os.path.isdir(bg_dir):
+            files = sorted(f for f in os.listdir(bg_dir) if f.lower().endswith((".jpg", ".jpeg", ".png")))  # 收集所有圖片檔
+            if files:
+                return files                                          # 若資料夾內有圖檔則直接回傳清單
+        return [f for f in ("BG1.jpg", "BG2.jpg", "BG3.jpg", "BG4.jpg") if os.path.isfile(os.path.join(base_dir, f))]  # 否則找同層的 BG1~BG4.jpg
+
     def start_game(self) -> dict:
         """初始化對戰狀態（設定血量、清空道具、決定先手並裝填第一輪子彈）。"""
         self.status = "PLAYING"
         self.round_num = 0
+        bg_pool = self._discover_backgrounds()                        # 取得所有可用的背景圖片清單
+        self.background = random.choice(bg_pool) if bg_pool else ""   # 每次開局隨機挑選 1 張背景圖
         self.hp = {p: MAX_HP for p in self.players}
         self.alive = {p: True for p in self.players}
         self.items = {p: [] for p in self.players}
@@ -400,6 +414,7 @@ class GameRoom:
             "items": {p: list(self.items.get(p, [])) for p in self.players},
             "handcuffed": dict(self.handcuffed),
             "saw_active": self.saw_active,
+            "background": self.background,                            # 將本局隨機背景檔名同步給所有玩家
             "current_turn": self.current_turn_player(),
             "notice": notice,
         }

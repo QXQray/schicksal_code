@@ -235,8 +235,15 @@ class SoundManager:
         self.sounds = {}
         try:
             pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
-            self.sounds["LIVE"] = self._make_bang()
-            self.sounds["BLANK"] = self._make_click()
+            base_dir = os.path.dirname(os.path.abspath(__file__))     # 取得 client.py 所在目錄
+            live_path = os.path.join(base_dir, "sounds", "shoot_live.wav")    # 實彈音效檔路徑
+            blank_path = os.path.join(base_dir, "sounds", "shoot_blank.wav")  # 空包彈音效檔路徑
+            rpg_path = os.path.join(base_dir, "sounds", "shoot_rpg.wav")      # RPG 爆炸音效檔路徑
+            if os.path.isfile(rpg_path):
+                self.sounds["RPG"] = pygame.mixer.Sound(rpg_path)             # 載入 RPG 專屬爆炸聲
+
+            self.sounds["LIVE"] = pygame.mixer.Sound(live_path) if os.path.isfile(live_path) else self._make_bang()     # 有檔案就載入真實槍聲，否則用預設合成音
+            self.sounds["BLANK"] = pygame.mixer.Sound(blank_path) if os.path.isfile(blank_path) else self._make_click() # 有檔案就載入空包彈聲，否則用預設喀嚓聲
             self.sounds["ITEM"] = self._make_tone(660, 0.12, 0.35)
             self.sounds["RELOAD"] = self._make_tone(320, 0.18, 0.35)
             self.sounds["CHAT"] = self._make_tone(880, 0.06, 0.18)
@@ -401,6 +408,13 @@ class TextInput:
         surf.blit(txt_surf, (x, self.rect.centery - txt_surf.get_height() // 2))
         surf.set_clip(clip)
 
+    
+def draw_translucent_rect(surf, rect, color, alpha=140, border_radius=10):
+    """在 Pygame 畫面上繪製支援 Alpha 透明度的圓角矩形區塊。"""
+    r = pygame.Rect(rect)                                             # 將傳入的座標轉為 pygame.Rect 物件
+    panel = pygame.Surface(r.size, pygame.SRCALPHA)                   # 建立支援透明通道 (SRCALPHA) 的暫存畫布
+    pygame.draw.rect(panel, (*color[:3], alpha), panel.get_rect(), border_radius=border_radius)  # 填入半透明顏色與圓角
+    surf.blit(panel, r.topleft)                                       # 疊加繪製到主畫面上
 
 class ScrollableTextPanel:
     """支援依像素寬度自動換行、滑鼠滾輪捲動與捲軸拖曳的文字紀錄面板（徹底解決吃字問題）。"""
@@ -476,7 +490,7 @@ class ScrollableTextPanel:
     def draw(self, surf, rect, title, title_color, title_font, text_font, text_color, bg_color, bottom_padding=10):
         """繪製面板外框、標題、可滾動裁切視窗與右側動態捲軸。"""
         self.panel_rect = pygame.Rect(rect)
-        pygame.draw.rect(surf, bg_color, self.panel_rect, border_radius=10)
+        draw_translucent_rect(surf, self.panel_rect, bg_color, alpha=140, border_radius=10)  # 改用半透明背景繪製紀錄與聊天面板
 
         # 繪製標題與捲動提示
         title_surf = title_font.render(title, True, title_color)
@@ -592,6 +606,7 @@ class SchicksalClientApp:
         # 圖片快取（角色與武器）
         self.character_raw_cache = {}
         self.character_scaled_cache = {}
+        self.bg_cache = {}                 # 快取已縮放的背景圖片：{檔名: Surface}
 
         self._init_widgets()
 
@@ -654,6 +669,34 @@ class SchicksalClientApp:
                             return scaled
                         except Exception:
                             pass
+        return None
+
+    def _get_background_surface(self, filename: str):
+        """載入背景圖片並等比例放大裁切至視窗大小後快取。"""
+        if not filename:                                              # 若伺服器未指定背景檔名則略過
+            return None
+        if filename in self.bg_cache:                                 # 若已快取過，直接回傳避免每幀重讀硬碟
+            return self.bg_cache[filename]
+
+        base_dir = os.path.dirname(os.path.abspath(__file__))         # 取得 client.py 所在目錄
+        for folder in ("backgrounds", "assets", ""):                  # 依序搜尋 backgrounds/、assets/ 與同層目錄
+            path = os.path.join(base_dir, folder, filename) if folder else os.path.join(base_dir, filename)
+            if os.path.isfile(path):
+                try:
+                    raw = pygame.image.load(path).convert()           # 載入圖片並轉為螢幕格式以加速繪製
+                    rw, rh = raw.get_size()                           # 取得原圖寬高
+                    ratio = max(self.WIDTH / rw, self.HEIGHT / rh)    # 採 cover 比例放大，填滿視窗且不變形
+                    scaled = pygame.transform.smoothscale(raw, (int(rw * ratio), int(rh * ratio)))  # 平滑縮放
+                    surf = pygame.Surface((self.WIDTH, self.HEIGHT))  # 建立與遊戲視窗同尺寸的畫布
+                    surf.blit(scaled, scaled.get_rect(center=(self.WIDTH // 2, self.HEIGHT // 2)))  # 置中貼上並自動裁切多餘邊緣
+                    dim = pygame.Surface((self.WIDTH, self.HEIGHT), pygame.SRCALPHA)  # 建立半透明暗色遮罩
+                    dim.fill((10, 14, 20, 110))                       # 稍微壓暗背景，避免亮色背景蓋過白色/金色文字
+                    surf.blit(dim, (0, 0))                            # 將暗色遮罩疊加到背景上
+                    self.bg_cache[filename] = surf                    # 存入快取供 60 FPS 主迴圈重複使用
+                    return surf
+                except Exception:
+                    pass
+        self.bg_cache[filename] = None                                # 找不到圖檔時記錄 None，避免每幀重複搜尋
         return None
 
     def _init_widgets(self):
@@ -757,13 +800,15 @@ class SchicksalClientApp:
             self.sfx.play("ITEM")
 
         elif mtype == "SHOOT_RESULT":
+            was_rpg = bool(self.game_state and self.game_state.get("saw_active"))  # 先記錄開槍前是否已發動 RPG
             self.game_state = msg.get("state")
             self.selecting_handcuff_target = False
             bullet = msg.get("bullet", "BLANK")
-            self.sfx.play("LIVE" if bullet == "LIVE" else "BLANK")
-            self.flash_color = self.CRIMSON if bullet == "LIVE" else (110, 180, 230)
-            self.flash_until = time.time() + 0.25
-            self.push_log(msg.get("message", ""))
+            if bullet == "LIVE":
+                sfx_key = "RPG" if (was_rpg and "RPG" in self.sfx.sounds) else "LIVE"  # 實彈且為 RPG 狀態就播爆炸聲
+            else:
+                sfx_key = "BLANK"      # 空包彈一樣播喀嚓聲
+            self.sfx.play(sfx_key)
 
         elif mtype == "CHAT_MSG":
             line = f"[{msg.get('timestamp', '')}] {msg.get('sender', '')}: {msg.get('text', '')}"
@@ -1142,8 +1187,12 @@ class SchicksalClientApp:
         if not gs:
             return
 
+        bg_surf = self._get_background_surface(gs.get("background", ""))  # 取得本局伺服器隨機指派的背景圖
+        if bg_surf:
+            self.screen.blit(bg_surf, (0, 0))                         # 將背景圖鋪滿整個遊戲視窗底層
+
         # 1. 頂部資訊列
-        pygame.draw.rect(self.screen, self.CARD_BG, (0, 0, self.WIDTH, 76))
+        draw_translucent_rect(self.screen, (0, 0, self.WIDTH, 76), self.CARD_BG, alpha=140, border_radius=0)  # 頂部資訊列改為半透明
         self._draw_text(f"第 {gs['round_num']} 輪", self.font_lg, self.GOLD, (24, 12))
         self._draw_text(
             f"本輪裝填：實彈 {gs['round_live_total']}  |  空包彈 {gs['round_blank_total']}  |  膛內剩餘總彈數：{gs['remaining_shells']}",
@@ -1187,7 +1236,7 @@ class SchicksalClientApp:
             # 方框底色
             bg = (36, 44, 62) if alive else (26, 26, 30)
             border = self.GOLD if is_turn else ((95, 110, 135) if alive else (60, 60, 66))
-            pygame.draw.rect(self.screen, bg, card, border_radius=10)
+            draw_translucent_rect(self.screen, card, bg, alpha=140, border_radius=10)  # 角色方框底色改為半透明
 
             # 方框內：等比例放大填滿方框的角色 PNG 圖片（使用 set_clip 裁切不溢出）
             inner_rect = card.inflate(-4, -4)
@@ -1219,7 +1268,7 @@ class SchicksalClientApp:
 
         # 3. 中央命運賭桌與霰彈槍視覺區
         table_rect = pygame.Rect(24, 312, 736, 195)
-        pygame.draw.rect(self.screen, (24, 32, 40), table_rect, border_radius=12)
+        draw_translucent_rect(self.screen, table_rect, (24, 32, 40), alpha=140, border_radius=12)  # 中央賭桌改為較透的半透明，方便看清背景
         pygame.draw.rect(self.screen, (72, 90, 108), table_rect, 2, border_radius=12)
 
         # 繪製中央武器圖片：發動RPG時切換為火箭炮，發射後自動切回槍枝
@@ -1258,7 +1307,7 @@ class SchicksalClientApp:
 
         # 4. 底部個人道具欄
         inv_rect = pygame.Rect(24, 522, 736, 154)
-        pygame.draw.rect(self.screen, self.CARD_BG, inv_rect, border_radius=10)
+        draw_translucent_rect(self.screen, inv_rect, self.CARD_BG, alpha=140, border_radius=10)  # 底部道具欄改為半透明
         self._draw_text("我的道具欄（點擊使用；滑鼠懸停可看說明）：", self.font_md, self.GOLD, (40, 534))
 
         self.dynamic_item_btns = []
