@@ -36,6 +36,51 @@
 
     .hidden { display: none !important; }
 
+    /* 對戰隨機背景圖層（比照 client.py 滿版 cover ＋ 壓暗遮罩） */
+    .game-bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      pointer-events: none;
+    }
+    .game-bg-layer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 14, 20, 0.43);
+    }
+
+    /* 載入對戰背景圖時，各面板改為半透明（對應 client.py alpha=140） */
+    body.has-game-bg {
+      background: #0f131a;
+    }
+    body.has-game-bg .topbar,
+    body.has-game-bg .game-hud,
+    body.has-game-bg .items-panel,
+    body.has-game-bg .scroll-panel {
+      background: rgba(30, 37, 50, 0.58);
+      backdrop-filter: blur(4px);
+    }
+    body.has-game-bg .table-stage {
+      background: rgba(24, 32, 40, 0.56);
+      backdrop-filter: blur(3px);
+    }
+    body.has-game-bg .scroll-body {
+      background: rgba(14, 19, 28, 0.58);
+    }
+    body.has-game-bg .char-frame {
+      background: rgba(36, 44, 62, 0.58);
+    }
+    body.has-game-bg .char-frame.dead {
+      background: rgba(26, 26, 30, 0.65);
+    }
+    body.has-game-bg .player-info-top {
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+
     /* 共用元件 */
     .btn {
       border: none;
@@ -310,7 +355,7 @@
       font-size: 14px;
     }
 
-    /* 玩家狀態與角色方框區（固定為 4 人卡片寬度，2~3 人時自動置中對齊） */
+    /* 玩家狀態與角色方框區（固定為 4 人卡片寬度） */
     .players-grid {
       display: flex;
       flex-wrap: wrap;
@@ -628,6 +673,8 @@
   </style>
 </head>
 <body>
+  <!-- 對戰隨機背景圖層 -->
+  <div id="game-bg-layer" class="game-bg-layer hidden"></div>
 
   <!-- ================= 1. 連線畫面 ================= -->
   <section id="view-connect" class="center-screen">
@@ -841,14 +888,28 @@
       leavingRoom: false,
       privateTimer: null,
       soundEnabled: true,
+      currentBg: "",
       meta: {
         max_hp: 4,
         item_info: { ...DEFAULT_ITEM_INFO },
-        weapons: { normal: false, rpg: false }
+        weapons: { normal: false, rpg: false },
+        sounds: { live: false, blank: false, rpg: false }
       }
     };
 
-    // 啟動時從 web_bridge.py 載入 protocol.py 常數與武器圖片可用狀態
+    // 預載真實音效檔（shoot_live.wav / shoot_blank.wav / shoot_rpg.wav）
+    const soundTemplates = {};
+    function preloadSoundFiles() {
+      ["live", "blank", "rpg"].forEach((kind) => {
+        if (appState.meta.sounds?.[kind]) {
+          const audio = new Audio(`/api/assets/sound/${kind}`);
+          audio.preload = "auto";
+          soundTemplates[kind] = audio;
+        }
+      });
+    }
+
+    // 啟動時從 web_bridge.py 載入 protocol.py 常數、武器圖片與真實音效狀態
     async function loadMeta() {
       try {
         const res = await fetch("/api/meta");
@@ -859,6 +920,10 @@
           appState.meta.item_info = { ...DEFAULT_ITEM_INFO, ...data.item_info };
         }
         if (data.weapons) appState.meta.weapons = data.weapons;
+        if (data.sounds) {
+          appState.meta.sounds = data.sounds;
+          preloadSoundFiles();
+        }
       } catch (_) {}
     }
     loadMeta();
@@ -874,33 +939,67 @@
       return `/api/assets/character/${encodeURIComponent(filename)}`;
     }
 
-    // 簡易 Web Audio 合成音效
+    // 對戰背景控制（對應 server.py 隨機指派的 background）
+    function updateGameBackground(filename) {
+      if (!filename || appState.view !== "game") {
+        clearGameBackground();
+        return;
+      }
+      if (appState.currentBg === filename) return;
+      appState.currentBg = filename;
+
+      const url = `/api/assets/background/${encodeURIComponent(filename)}`;
+      const img = new Image();
+      img.onload = () => {
+        if (appState.view !== "game" || appState.currentBg !== filename) return;
+        const bgEl = $("game-bg-layer");
+        bgEl.style.backgroundImage = `url("${url}")`;
+        bgEl.classList.remove("hidden");
+        document.body.classList.add("has-game-bg");
+      };
+      img.onerror = () => {
+        if (appState.currentBg === filename) clearGameBackground();
+      };
+      img.src = url;
+    }
+
+    function clearGameBackground() {
+      appState.currentBg = "";
+      const bgEl = $("game-bg-layer");
+      bgEl.classList.add("hidden");
+      bgEl.style.backgroundImage = "";
+      document.body.classList.remove("has-game-bg");
+    }
+
+    // 音效系統：優先播放 sounds/*.wav，若無檔案則自動以 Web Audio 合成備援
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     let audioCtx = null;
-    function playSound(kind) {
-      if (!appState.soundEnabled || !AudioCtx) return;
+    function playSynthSound(kind) {
+      if (!AudioCtx) return;
       try {
         if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
         const now = audioCtx.currentTime;
-        if (kind === "live") {
-          const bufferSize = audioCtx.sampleRate * 0.25;
+        if (kind === "live" || kind === "rpg") {
+          const dur = kind === "rpg" ? 0.42 : 0.25;
+          const bufferSize = Math.floor(audioCtx.sampleRate * dur);
           const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
           const data = buffer.getChannelData(0);
           for (let i = 0; i < bufferSize; i++) {
-            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
           }
           const src = audioCtx.createBufferSource();
           src.buffer = buffer;
           const gain = audioCtx.createGain();
-          gain.gain.setValueAtTime(0.45, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+          gain.gain.setValueAtTime(kind === "rpg" ? 0.65 : 0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + dur);
           src.connect(gain).connect(audioCtx.destination);
           src.start();
         } else if (kind === "blank") {
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = "triangle";
-          osc.frequency.setValueAtTime(920, now);
+          osc.frequency.setValueAtTime(1400, now);
           osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
           gain.gain.setValueAtTime(0.25, now);
           gain.gain.exponentialRampToValueAtTime(0.01, now + 0.06);
@@ -911,15 +1010,58 @@
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = "sine";
-          osc.frequency.setValueAtTime(580, now);
-          osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
-          gain.gain.setValueAtTime(0.18, now);
-          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
           osc.connect(gain).connect(audioCtx.destination);
           osc.start();
-          osc.stop(now + 0.17);
+          osc.stop(now + 0.15);
+        } else if (kind === "reload") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.exponentialRampToValueAtTime(460, now + 0.18);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start();
+          osc.stop(now + 0.19);
+        } else if (kind === "chat") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, now);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.06);
+          osc.connect(gain).connect(audioCtx.destination);
+          osc.start();
+          osc.stop(now + 0.07);
         }
       } catch (_) {}
+    }
+
+    function playSound(kind) {
+      if (!appState.soundEnabled) return;
+      // 若沒有 RPG 專屬音檔，比照 client.py 自動退回實彈音檔
+      let target = kind;
+      if (target === "rpg" && !soundTemplates.rpg && soundTemplates.live) {
+        target = "live";
+      }
+      const tmpl = soundTemplates[target];
+      if (tmpl) {
+        try {
+          const clip = tmpl.cloneNode();
+          clip.volume = 0.85;
+          const p = clip.play();
+          if (p && typeof p.catch === "function") {
+            p.catch(() => playSynthSound(kind));
+          }
+          return;
+        } catch (_) {}
+      }
+      playSynthSound(kind);
     }
 
     const $ = (id) => document.getElementById(id);
@@ -936,6 +1078,9 @@
       });
       $("app-topbar").classList.toggle("hidden", name === "connect" || name === "auth");
       $("btn-leave-game").classList.toggle("hidden", name !== "game");
+      if (name !== "game") {
+        clearGameBackground();
+      }
       if (name === "lobby") {
         $("lobby-msg").textContent = "";
       }
@@ -1117,6 +1262,8 @@
     function renderGame(state) {
       if (!state) return;
       appState.gameState = state;
+      updateGameBackground(state.background || "");
+
       const me = appState.username;
       const maxHp = appState.meta.max_hp || 4;
       const isMyTurn = state.current_turn === me && (state.alive?.[me] !== false);
@@ -1322,13 +1469,17 @@
         setView("game");
         if (msg.state?.notice) appendBattleLog(msg.state.notice, "log-item");
         renderGame(msg.state);
-        playSound("item");
+        playSound("reload");
         return;
       }
 
       if (type === "SHOOT_RESULT") {
+        // 先記錄開槍前是否已發動 RPG，再更新 state（比照 client.py）
+        const wasRpg = Boolean(appState.gameState && appState.gameState.saw_active);
         const isLive = String(msg.bullet || "").toUpperCase().includes("LIVE") || msg.bullet === "實彈" || msg.damage > 0;
-        playSound(isLive ? "live" : "blank");
+        const isRpgShot = isLive && (wasRpg || Number(msg.damage) >= 2);
+        playSound(isRpgShot ? "rpg" : (isLive ? "live" : "blank"));
+
         const flashCls = isLive ? "flash-live" : "flash-blank";
         document.body.classList.remove("flash-live", "flash-blank");
         void document.body.offsetWidth;
@@ -1351,7 +1502,6 @@
         playSound("item");
         const txt = msg.message || `放大鏡透視結果：下一發子彈是【${msg.next_bullet}】！`;
         showPrivateBanner(txt);
-        appendBattleLog(`🔒 [私密] ${txt}`, "log-item");
         return;
       }
 
@@ -1373,6 +1523,7 @@
 
       if (type === "CHAT_MSG") {
         appendChat(msg.sender || "玩家", msg.text || "", msg.timestamp || "");
+        playSound("chat");
         return;
       }
 

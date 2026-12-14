@@ -809,6 +809,9 @@ class SchicksalClientApp:
             else:
                 sfx_key = "BLANK"      # 空包彈一樣播喀嚓聲
             self.sfx.play(sfx_key)
+            self.flash_color = self.CRIMSON if bullet == "LIVE" else (110, 180, 230)  # 補回實彈紅閃／空包彈藍閃特效
+            self.flash_until = time.time() + 0.25
+            self.push_log(msg.get("message", ""))
 
         elif mtype == "CHAT_MSG":
             line = f"[{msg.get('timestamp', '')}] {msg.get('sender', '')}: {msg.get('text', '')}"

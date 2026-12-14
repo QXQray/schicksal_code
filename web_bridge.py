@@ -1,5 +1,5 @@
 """
-Schicksal (命運) - WebSocket <-> TCP+TLS 網頁橋接伺服器（含角色與武器圖片資源服務）
+Schicksal (命運) - WebSocket <-> TCP+TLS 網頁橋接伺服器（含角色、武器、背景圖與音效資源服務）
 保留原本 server.py 與 protocol.py 的 TLS 加密、4-Byte 長度標頭與心跳協定，
 讓每個瀏覽器分頁對應一條獨立的 TCP+TLS Client 連線。
 """
@@ -46,6 +46,11 @@ WEAPON_CANDIDATES = {
         "螢幕擷取畫面 2026-12-07 200841-1.png.png",
     ],
 }
+SOUND_CANDIDATES = {
+    "live": ["shoot_live.wav", "shoot_live.mp3", "shoot_live.ogg"],
+    "blank": ["shoot_blank.wav", "shoot_blank.mp3", "shoot_blank.ogg"],
+    "rpg": ["shoot_rpg.wav", "shoot_rpg.mp3", "shoot_rpg.ogg"],
+}
 
 app = FastAPI(title="Schicksal Web Bridge")
 
@@ -74,8 +79,8 @@ def create_client_ssl_context() -> ssl.SSLContext:
     return ctx
 
 
-def find_character_file(filename: str) -> Optional[Path]:
-    """比照 client.py 從 characters/ 或專案同層目錄安全尋找角色圖片"""
+def _safe_find_image(filename: str, folders: tuple[Path, ...]) -> Optional[Path]:
+    """安全驗證檔名並於指定資料夾依序尋找圖片檔，防止目錄穿越"""
     safe_name = Path(filename).name
     if (
         not safe_name
@@ -85,7 +90,7 @@ def find_character_file(filename: str) -> Optional[Path]:
         return None
 
     base_resolved = BASE_DIR.resolve()
-    for folder in (BASE_DIR / CHARACTER_DIR, BASE_DIR):
+    for folder in folders:
         candidate = (folder / safe_name).resolve()
         try:
             candidate.relative_to(base_resolved)
@@ -96,6 +101,18 @@ def find_character_file(filename: str) -> Optional[Path]:
     return None
 
 
+def find_character_file(filename: str) -> Optional[Path]:
+    """比照 client.py 從 characters/ 或專案同層目錄安全尋找角色圖片"""
+    return _safe_find_image(filename, (BASE_DIR / CHARACTER_DIR, BASE_DIR))
+
+
+def find_background_file(filename: str) -> Optional[Path]:
+    """比照 client.py 從 backgrounds/、assets/ 或專案同層目錄安全尋找背景圖片"""
+    return _safe_find_image(
+        filename, (BASE_DIR / "backgrounds", BASE_DIR / "assets", BASE_DIR)
+    )
+
+
 def find_weapon_file(kind: str) -> Optional[Path]:
     """比照 client.py 依序從 weapons/、assets/ 與專案同層目錄尋找武器圖片"""
     names = WEAPON_CANDIDATES.get(kind)
@@ -103,6 +120,19 @@ def find_weapon_file(kind: str) -> Optional[Path]:
         return None
     for name in names:
         for folder in ("weapons", "assets", ""):
+            candidate = (BASE_DIR / folder / name) if folder else (BASE_DIR / name)
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def find_sound_file(kind: str) -> Optional[Path]:
+    """比照 client.py 依序從 sounds/、assets/ 與專案同層目錄尋找射擊音效檔"""
+    names = SOUND_CANDIDATES.get(kind)
+    if not names:
+        return None
+    for name in names:
+        for folder in ("sounds", "assets", ""):
             candidate = (BASE_DIR / folder / name) if folder else (BASE_DIR / name)
             if candidate.is_file():
                 return candidate
@@ -184,7 +214,7 @@ async def api_discover():
 
 @app.get("/api/meta")
 async def api_meta():
-    """提供 protocol.py 的遊戲常數、道具說明與武器圖片可用狀態給前端"""
+    """提供 protocol.py 的遊戲常數、道具說明、武器圖片與真實音效可用狀態給前端"""
     items_payload = {}
     for item_id, pair in ITEM_INFO.items():
         if isinstance(pair, (list, tuple)) and len(pair) >= 2:
@@ -196,6 +226,11 @@ async def api_meta():
             "weapons": {
                 "normal": find_weapon_file("normal") is not None,
                 "rpg": find_weapon_file("rpg") is not None,
+            },
+            "sounds": {
+                "live": find_sound_file("live") is not None,
+                "blank": find_sound_file("blank") is not None,
+                "rpg": find_sound_file("rpg") is not None,
             },
         }
     )
@@ -209,11 +244,27 @@ async def api_character_image(filename: str):
     return FileResponse(path)
 
 
+@app.get("/api/assets/background/{filename}")
+async def api_background_image(filename: str):
+    path = find_background_file(filename)
+    if not path:
+        raise HTTPException(status_code=404, detail="找不到背景圖片")
+    return FileResponse(path)
+
+
 @app.get("/api/assets/weapon/{kind}")
 async def api_weapon_image(kind: str):
     path = find_weapon_file(kind)
     if not path:
         raise HTTPException(status_code=404, detail="找不到武器圖片")
+    return FileResponse(path)
+
+
+@app.get("/api/assets/sound/{kind}")
+async def api_sound_file(kind: str):
+    path = find_sound_file(kind)
+    if not path:
+        raise HTTPException(status_code=404, detail="找不到音效檔案")
     return FileResponse(path)
 
 
@@ -424,12 +475,21 @@ async def websocket_bridge(ws: WebSocket):
 if __name__ == "__main__":
     lan_ip = get_lan_ip()
     web_port = 8000
-    print("=" * 60)
+    print("=" * 64)
     print("[Schicksal Web Bridge] 網頁橋接伺服器啟動成功！")
     print(f"  本機開啟網址 : http://127.0.0.1:{web_port}")
     print(f"  區網開啟網址 : http://{lan_ip}:{web_port}")
     print(f"  憑證驗證模式 : {'嚴格驗證 (server.cer)' if CER_PATH.exists() else 'Lab 測試模式 (無 server.cer)'}")
     print(f"  角色圖檔目錄 : {BASE_DIR / CHARACTER_DIR}")
-    print(f"  武器圖片狀態 : 一般槍={'已載入' if find_weapon_file('normal') else '使用預設圖示'} / RPG={'已載入' if find_weapon_file('rpg') else '使用預設圖示'}")
-    print("=" * 60)
+    print(f"  背景圖檔目錄 : {BASE_DIR / 'backgrounds'}")
+    print(
+        f"  武器圖片狀態 : 一般槍={'已載入' if find_weapon_file('normal') else '預設圖示'} / "
+        f"RPG={'已載入' if find_weapon_file('rpg') else '預設圖示'}"
+    )
+    print(
+        f"  真實音效狀態 : 實彈={'已載入' if find_sound_file('live') else '合成音'} / "
+        f"空包彈={'已載入' if find_sound_file('blank') else '合成音'} / "
+        f"RPG={'已載入' if find_sound_file('rpg') else '無(沿用實彈音)'}"
+    )
+    print("=" * 64)
     uvicorn.run(app, host="0.0.0.0", port=web_port, log_level="warning")
